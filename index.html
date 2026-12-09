@@ -39,7 +39,6 @@ button:active{transform:translateY(1px)}
 .steps button.done{border-color:var(--pool);color:var(--pool);font-weight:700}
 .steps button.act{background:var(--cap);color:#000;border-color:var(--cap)}
 #bGo.run{background:var(--rope);color:#fff;border-color:var(--rope)}
-.flow{margin:10px 0 0;font-size:14px;color:var(--mute)}
 .board{background:var(--board);color:#fff;border-radius:14px;padding:18px 20px;display:grid;gap:14px;align-content:start}
 .board .lab{font-size:13px;color:#9fb6cb}
 .big{font:600 clamp(56px,8vw,88px)/.95 "Barlow Condensed",sans-serif;color:var(--cap);font-variant-numeric:tabular-nums}
@@ -92,7 +91,6 @@ th:first-child,td:first-child{text-align:left}
         <button id="bGo" type="button">③ 準備出發</button>
         <button id="bReset" type="button" aria-label="重設紀錄">重設</button>
       </div>
-      <p class="flow">順序不必在架好手機之後：泳帽在池邊拿到鏡頭前登錄；泳道可以手持校正，架上腳架後畫面會自動對位，手機被碰歪也會自己修正。按 ③ 之後下水，離牆出發時自動開始計時。</p>
     </div>
     <aside class="board" aria-live="polite">
       <div><div class="lab">時間</div><div class="big" id="tTime">0:00.0</div></div>
@@ -309,8 +307,8 @@ $('cv').addEventListener('pointerdown',e=>{
       hint(S.target?'校正完成。現在可以把手機架上腳架，畫面會自動對位。然後按「③ 準備出發」。':'校正完成。接著按「① 登錄泳帽」。');syncSteps();}}
   else if(S.mode==='cap')sampleCap(nx,ny);
 });
-$('bCap').onclick=()=>{if(!S.src)return;S.mode='cap';hint('把泳帽拿到鏡頭前（或在畫面上找到它），點一下泳帽。顏色會被記住，下次不用重來。');syncSteps();};
-$('bCal').onclick=()=>{if(!S.src)return;fc.width=S.src.w;fc.height=S.src.h;fctx.drawImage(S.src.el,0,0);S.frozen=true;S.mode='corners';S.corners=[];S.Hil=null;S.idx=null;S.ref=null;resetRun();
+$('bCap').onclick=()=>{if(!S.src)return;if(S.frozen){S.frozen=false;S.corners=S.prev.corners;S.ref=S.prev.ref;if(S.corners.length===4)calibrate();}S.mode='cap';hint('把泳帽拿到鏡頭前（或在畫面上找到它），點一下泳帽。顏色會被記住，下次不用重來。');syncSteps();};
+$('bCal').onclick=()=>{if(!S.src)return;if(!S.frozen)S.prev={corners:S.corners.slice(),ref:S.ref};fc.width=S.src.w;fc.height=S.src.h;fctx.drawImage(S.src.el,0,0);S.frozen=true;S.mode='corners';S.corners=[];S.Hil=null;S.idx=null;S.ref=null;resetRun();
   hint('畫面已凍結，手晃也沒關係。依序點：起點牆近側 → 起點牆遠側 → 終點牆遠側 → 終點牆近側');syncSteps();};
 $('bGo').onclick=()=>{if(!S.target||!S.Hil){hint('請先完成 ① 登錄泳帽 和 ② 校正泳道。');return;}T.started&&!T.stopped?stopRun():(resetRun(),startRun());};
 $('bReset').onclick=()=>{resetRun();};
