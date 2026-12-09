@@ -65,6 +65,21 @@ th:first-child,td:first-child{text-align:left}
 .empty{color:var(--mute);font-size:14px;padding:12px 0}
 .fig{position:relative;height:220px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
 .note{font-size:14px;color:var(--mute);margin:10px 0 0}
+.wide{max-width:1280px;margin:0 auto 24px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(9.5em,1fr));gap:10px 18px;margin:4px 0 14px}
+.stats div{border-left:3px solid var(--pool);padding-left:10px}
+.stats b{display:block;font:600 28px/1.1 "Barlow Condensed",sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+.stats span{font-size:13px;color:var(--mute)}
+.readout{font-size:14px;color:var(--mute);min-height:22px;font-variant-numeric:tabular-nums}
+.readout b{color:var(--ink)}
+.exp{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.viewbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;background:var(--cap);color:#000;border-radius:10px;padding:6px 6px 6px 14px;margin-bottom:12px;font-weight:500}
+.viewbar[hidden],.exp [hidden]{display:none}
+.hrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.hrow .m{font-size:13px;color:var(--mute);font-variant-numeric:tabular-nums}
+.hrow .a{display:flex;gap:6px}
+.hrow button{min-height:40px;padding:0 12px}
+.hrow.on{background:color-mix(in srgb,var(--cap) 18%,transparent)}
 .bar{display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between;align-items:center;margin-bottom:6px}
 .scroll{overflow-x:auto}
 @media(max-width:820px){.first,.lower{grid-template-columns:minmax(0,1fr)}}
@@ -118,16 +133,33 @@ th:first-child,td:first-child{text-align:left}
 </main>
 
 <section class="band" style="padding-top:0">
+  <div class="card wide">
+    <div class="viewbar" id="viewBar" hidden><span id="viewTxt"></span><button id="bLive" type="button">回到即時</button></div>
+    <div class="bar"><h2 id="dTitle">這次的數據</h2></div>
+    <div class="stats" id="stats"></div>
+    <div class="readout" id="readout">把手指或滑鼠移到曲線上，看那一刻的時間、位置和速度。</div>
+    <div class="fig"><svg id="chart" aria-label="速度隨時間變化"></svg></div>
+    <p class="note">藍線是速度（已平滑），紅色細線是觸牆時間，斷開的地方是泳帽在水下（轉身、潛泳）看不到的時段，那段不畫，避免顯示錯誤的速度。</p>
+    <div class="exp">
+      <button id="xCurve" type="button">下載速度曲線 CSV</button>
+      <button id="xSplit" type="button">下載分段 CSV</button>
+      <button id="xPng" type="button">下載圖表 PNG</button>
+      <button id="xJson" type="button">下載完整 JSON</button>
+      <button id="xShare" type="button" hidden>分享到其他 App</button>
+      <button id="xCopy" type="button">複製全部數據</button>
+    </div>
+    <p class="note" id="xNote"></p>
+  </div>
   <div class="lower">
     <div class="card">
-      <div class="bar"><h2>分段</h2><button id="bCopy" type="button">複製 CSV</button></div>
+      <h2>分段</h2>
       <div class="scroll"><table><thead><tr><th>趟</th><th>時間</th><th>速度</th><th>配速/100m</th><th>之後休息</th><th id="thErr">誤差</th></tr></thead><tbody id="tb"></tbody></table></div>
       <div class="empty" id="tbEmpty">還沒有完成的趟數。</div>
     </div>
     <div class="card">
-      <h2>速度曲線</h2>
-      <div class="fig"><svg id="chart" aria-label="速度隨時間變化"></svg></div>
-      <p class="note">細直線是偵測到的觸牆時間。示範泳池是程式畫出的模擬畫面，誤差欄比對模擬的實際觸牆時間。</p>
+      <h2>過去的紀錄</h2>
+      <div id="hist"></div>
+      <p class="note">每次按「停止」會自動存在這支手機的瀏覽器裡（游泳中也每 15 秒自動存一次），最多保留 20 次。清除瀏覽器資料會一併刪除，重要的紀錄請下載保存。</p>
     </div>
   </div>
 </section>
@@ -141,8 +173,8 @@ const mc=document.createElement('canvas'),mctx=mc.getContext('2d');
 const rc=document.createElement('canvas'),rctx=rc.getContext('2d',{willReadFrequently:true});
 const fc=document.createElement('canvas'),fctx=fc.getContext('2d');
 const PW=640,RW=320,KEY='swimTracker.v2';let PH=360,RH=180;
-const S={src:null,kind:null,mode:'idle',corners:[],target:null,L:25,Hil:null,Hli:null,idx:null,iu:null,iv:null,lastT:null,mask:null,frozen:false,ref:null,align:{st:'none',n:0,fails:0},regAt:0};
-const T={started:false,stopped:false,t0:0,tNow:0,lens:[],samples:[],heading:25,inZone:false,zoneCnt:0,best:null,still:0,waitPush:true,lenStart:0,startWall:0,lastMeas:-99,u:.5,st:'none',spd:0};
+const S={view:null,src:null,kind:null,mode:'idle',corners:[],target:null,L:25,Hil:null,Hli:null,idx:null,iu:null,iv:null,lastT:null,mask:null,frozen:false,ref:null,align:{st:'none',n:0,fails:0},regAt:0};
+const T={savedAt:0,date:null,id:null,started:false,stopped:false,t0:0,tNow:0,lens:[],samples:[],heading:25,inZone:false,zoneCnt:0,best:null,still:0,waitPush:true,lenStart:0,startWall:0,lastMeas:-99,u:.5,st:'none',spd:0};
 const kf={x:0,v:0,P:[[9,0],[0,4]],init:false};
 const store={get(){try{return JSON.parse(localStorage.getItem(KEY))||{};}catch(e){return{};}},set(o){try{localStorage.setItem(KEY,JSON.stringify({...store.get(),...o}));}catch(e){}}};
 
@@ -355,12 +387,14 @@ function track(t,dt,m){
   if(m&&lost<.6&&Math.abs(m.v-kf.x)>4)m=null;
   if(m){if(lost>.6){kf.x=m.v;kf.v=0;kf.P=[[.2,0],[0,2]];}else kUpdate(m.v);T.u=T.u*.8+m.u*.2;T.lastMeas=t;}
   const ln=t-T.lastMeas;T.st=ln<.25?'ok':ln<4?'pred':'lost';T.spd=T.spd*.85+Math.abs(kf.v)*.15;
-  if(!T.started||T.stopped||!m)return;
+  if(!T.started||T.stopped)return;
+  if(!T.waitPush){T.tNow=t;const ls=T.samples[T.samples.length-1];
+    if(!ls||t-T.t0-ls.t>=.25)T.samples.push({t:+(t-T.t0).toFixed(2),x:+kf.x.toFixed(2),v:+Math.abs(kf.v).toFixed(3),st:T.st,lap:T.lens.length+1});
+    if(S.kind!=='demo'&&performance.now()-T.savedAt>15000)saveSession();}
+  if(!m)return;
   const x=kf.x,L=S.L,Z=+$('tz').value;
   if(T.waitPush){if(Math.abs(kf.v)<.25){T.still=t;T.startWall=x<L/2?0:L;}
-    if(Math.abs(x-T.startWall)>1.5&&Math.abs(kf.v)>.3){T.waitPush=false;T.t0=T.still||t;T.lenStart=T.t0;T.heading=T.startWall?0:L;T.samples=[];}return;}
-  T.tNow=t;
-  if(T.samples.length===0||t-T.t0-T.samples[T.samples.length-1].t>=.5)T.samples.push({t:t-T.t0,v:Math.abs(kf.v)});
+    if(Math.abs(x-T.startWall)>1.5&&Math.abs(kf.v)>.3){T.waitPush=false;T.t0=T.still||t;T.lenStart=T.t0;T.heading=T.startWall?0:L;T.samples=[];T.date=new Date();T.id='s'+Date.now();}return;}
   const dW=Math.abs(x-T.heading);
   if(!T.inZone){T.zoneCnt=dW<Z?T.zoneCnt+1:0;if(T.zoneCnt>=2&&t-T.lenStart>L/2.6){T.inZone=true;T.best=null;T.still=0;}return;}
   const toward=Math.sign(T.heading-x)===Math.sign(kf.v)&&Math.abs(kf.v)>.3,est=dW<.3||!toward?t:t+dW/Math.max(Math.abs(kf.v),.4);
@@ -370,12 +404,12 @@ function track(t,dt,m){
 }
 function finishLen(){
   const touch=T.best.tt,rest=T.still>touch+3?T.still-touch:0;
-  T.lens.push({t:touch-T.lenStart,rest,touch:touch-T.t0,abs:touch});
+  T.lens.push({t:+(touch-T.lenStart).toFixed(2),rest:+rest.toFixed(1),touch:+(touch-T.t0).toFixed(2),abs:touch});
   T.lenStart=rest?T.still:touch;T.startWall=T.heading;T.heading=T.heading?0:S.L;T.inZone=false;T.zoneCnt=0;T.best=null;renderTable();
 }
 function resetRun(){Object.assign(T,{started:false,stopped:false,lens:[],samples:[],inZone:false,zoneCnt:0,best:null,waitPush:true,still:0});renderTable();syncSteps();}
 function startRun(){T.started=true;T.stopped=false;T.waitPush=true;T.still=0;T.startWall=kf.init&&kf.x>S.L/2?S.L:0;hint(S.kind==='demo'?$('hint').textContent:'已就緒。下水後離牆出發，會自動開始計時。');syncSteps();}
-function stopRun(){if(T.inZone&&T.best)finishLen();T.stopped=true;syncSteps();}
+function stopRun(){if(T.inZone&&T.best)finishLen();T.stopped=true;if(S.kind!=='demo'&&!T.waitPush)saveSession();syncSteps();renderHist();}
 
 // ---------- rendering ----------
 function fmt(s){if(!(s>=0))return'–';const m=Math.floor(s/60),r=s-m*60;return m+':'+(r<10?'0':'')+r.toFixed(1);}
@@ -416,25 +450,106 @@ function board(){
   else if(!$('aa').checked||!S.ref)chip('tAlign','','已校正，自動對位關閉');
   else chip('tAlign',a.st,a.st==='ok'?`畫面已對位（${a.n} 個特徵點吻合）`:a.st==='pred'?'對位中…':'找不到上次的畫面，請重新校正泳道');
 }
+// ---------- session data ----------
+const HKEY='swimTracker.sessions';
+function hist(){try{return JSON.parse(localStorage.getItem(HKEY))||[];}catch(e){return[];}}
+function data(){return S.view||{id:T.id,date:T.date?T.date.getTime():null,L:S.L,lens:T.lens,samples:T.samples,demo:S.kind==='demo'};}
+function saveSession(){
+  T.savedAt=performance.now();if(!T.id||!T.samples.length)return;
+  const d={id:T.id,date:T.date.getTime(),L:S.L,lens:T.lens.map(({t,rest,touch})=>({t,rest,touch})),samples:T.samples.filter((e,i)=>i%2===0)};
+  let h=hist().filter(x=>x.id!==d.id);h.unshift(d);h=h.slice(0,20);
+  while(h.length){try{localStorage.setItem(HKEY,JSON.stringify(h));break;}catch(e){h.pop();}}
+  renderHist();
+}
+function summary(d){
+  const L=d.L,n=d.lens.length,sw=d.lens.reduce((a,l)=>a+l.t,0),last=d.samples[d.samples.length-1],tot=last?last.t:0;
+  const ok=d.samples.filter(e=>e.st==='ok'),splits=d.lens.map(l=>l.t),h=Math.floor(n/2);
+  const avg=a=>a.reduce((x,y)=>x+y,0)/a.length;
+  return{n,dist:n*L,tot,swim:sw,rest:d.lens.reduce((a,l)=>a+l.rest,0),avgV:n?n*L/sw:NaN,pace:n?sw*100/(n*L):NaN,
+    maxV:ok.length?Math.max(...ok.map(e=>e.v)):NaN,best:n?Math.min(...splits):NaN,bestI:splits.indexOf(Math.min(...splits))+1,worst:n?Math.max(...splits):NaN,
+    fade:n>=2?avg(splits.slice(n-h))-avg(splits.slice(0,h)):NaN};
+}
+const f2=(v,dg=2)=>Number.isFinite(v)?v.toFixed(dg):'–',fm=s=>fmt(s).replace(/\.\d$/,'');
+function dstr(ms,file){if(!ms)return'';const d=new Date(ms),z=n=>String(n).padStart(2,'0');return file?`${d.getFullYear()}${z(d.getMonth()+1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}`:`${d.getFullYear()}/${z(d.getMonth()+1)}/${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}`;}
+function renderStats(){
+  const d=data(),m=summary(d);
+  $('dTitle').textContent=S.view?'紀錄 '+dstr(d.date):'這次的數據';
+  $('stats').innerHTML=[[m.dist+' m','距離（'+m.n+' 趟）'],[fmt(m.tot),'總時間'],[fmt(m.swim),'游泳時間（不含休息）'],[f2(m.avgV)+' m/s','平均速度'],[fm(m.pace),'平均配速 /100m'],
+    [f2(m.maxV)+' m/s','最高速度'],[fmt(m.best),m.n?'最快一趟（第 '+m.bestI+' 趟）':'最快一趟'],[fmt(m.worst),'最慢一趟'],[(m.fade>0?'+':'')+f2(m.fade,1)+' s','後半段比前半段每趟'],[f2(m.rest,0)+' s','休息總計']]
+    .map(([b,l])=>`<div><b>${b}</b><span>${l}</span></div>`).join('');
+  $('viewBar').hidden=!S.view;if(S.view)$('viewTxt').textContent='正在查看 '+dstr(d.date)+' 的紀錄';
+}
 function renderTable(){
-  const L=S.L,tr=S.kind==='demo'&&S.src?S.src.truth:[];
-  $('tb').innerHTML=T.lens.map((l,i)=>{let err='';if(tr.length){const near=tr.reduce((a,b)=>Math.abs(b-l.abs)<Math.abs(a-l.abs)?b:a,tr[0]);err=(l.abs-near>=0?'+':'')+(l.abs-near).toFixed(2)+'s';}
-    return`<tr><td>${i+1}</td><td>${fmt(l.t)}</td><td>${(L/l.t).toFixed(2)} m/s</td><td>${fmt(l.t*100/L).replace(/\.\d$/,'')}</td><td>${l.rest?l.rest.toFixed(0)+' s':'–'}</td><td style="display:${S.kind==='demo'?'':'none'}">${err}</td></tr>`;}).join('');
-  $('tbEmpty').style.display=T.lens.length?'none':'';
+  const d=data(),L=d.L,tr=!S.view&&S.kind==='demo'&&S.src?S.src.truth:[];
+  $('tb').innerHTML=d.lens.map((l,i)=>{let err='';if(tr.length){const near=tr.reduce((a,b)=>Math.abs(b-l.abs)<Math.abs(a-l.abs)?b:a,tr[0]);err=(l.abs-near>=0?'+':'')+(l.abs-near).toFixed(2)+'s';}
+    return`<tr><td>${i+1}</td><td>${fmt(l.t)}</td><td>${(L/l.t).toFixed(2)} m/s</td><td>${fm(l.t*100/L)}</td><td>${l.rest?l.rest.toFixed(0)+' s':'–'}</td><td style="display:${tr.length?'':'none'}">${err}</td></tr>`;}).join('');
+  $('thErr').style.display=tr.length?'':'none';$('tbEmpty').style.display=d.lens.length?'none':'';renderStats();
 }
-let chartAt=0;
+function renderHist(){
+  const h=hist();
+  $('hist').innerHTML=h.length?h.map(x=>{const m=summary(x);return`<div class="hrow${S.view&&S.view.id===x.id?' on':''}"><div><b>${dstr(x.date)}</b><div class="m">${m.dist} m · ${fmt(m.tot)} · 配速 ${fm(m.pace)}/100m · ${x.L} m 池</div></div><div class="a"><button type="button" data-v="${x.id}">查看</button><button type="button" data-d="${x.id}">刪除</button></div></div>`;}).join(''):'<div class="empty">還沒有存下的紀錄。用相機或影片游完按「停止」就會出現在這裡。</div>';
+}
+$('hist').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.v){S.view=hist().find(x=>x.id===b.dataset.v)||null;renderTable();renderHist();chart();$('dTitle').scrollIntoView({behavior:'smooth',block:'start'});}
+  else if(b.dataset.d){if(b.textContent!=='確定刪除？'){b.textContent='確定刪除？';return;}
+    try{localStorage.setItem(HKEY,JSON.stringify(hist().filter(x=>x.id!==b.dataset.d)));}catch(err){}if(S.view&&S.view.id===b.dataset.d)S.view=null;renderTable();renderHist();}});
+$('bLive').onclick=()=>{S.view=null;renderTable();renderHist();chart();};
+
+let chartAt=0,CH=null;
 function chart(){
-  const s=$('chart'),W=s.clientWidth,H=s.clientHeight,pl=34,pb=22,pt=8,pr=8,d=T.samples;if(!W)return;
-  const tmax=Math.max(30,d.length?d[d.length-1].t:0),vmax=Math.max(1.5,Math.ceil(Math.max(0,...d.map(e=>e.v||0))*2)/2);
-  const X=t=>pl+(W-pl-pr)*t/tmax,Y=v=>pt+(H-pt-pb)*(1-v/vmax);let g='';
+  const s=$('chart'),W=s.clientWidth,H=s.clientHeight,pl=34,pb=22,pt=8,pr=8,d=data(),sm=d.samples;if(!W)return;
+  const tmax=Math.max(30,sm.length?sm[sm.length-1].t:0),vmax=Math.max(1.5,Math.ceil(Math.max(0,...sm.map(e=>e.v))*2)/2);
+  const X=t=>pl+(W-pl-pr)*t/tmax,Y=v=>pt+(H-pt-pb)*(1-v/vmax);let g='';CH={X,tmax,pl,pr,W};
   for(let v=0;v<=vmax+1e-6;v+=.5)g+=`<line x1="${pl}" x2="${W-pr}" y1="${Y(v)}" y2="${Y(v)}" stroke="currentColor" opacity=".12"/><text x="${pl-6}" y="${Y(v)+4}" text-anchor="end" font-size="12" fill="currentColor" opacity=".7">${v.toFixed(1)}</text>`;
-  const step=tmax>240?60:tmax>90?30:10;for(let t=0;t<=tmax;t+=step)if(W>=520||t%(step*2)===0)g+=`<text x="${X(t)}" y="${H-5}" text-anchor="middle" font-size="12" fill="currentColor" opacity=".7">${fmt(t).replace(/\.\d$/,'')}</text>`;
-  for(const l of T.lens)g+=`<line x1="${X(l.touch)}" x2="${X(l.touch)}" y1="${pt}" y2="${H-pb}" stroke="#e0322b" opacity=".5"/>`;
-  let p='';d.forEach((e,i)=>{p+=(i?'L':'M')+X(e.t).toFixed(1)+' '+Y(e.v).toFixed(1);});
-  s.innerHTML=g+`<path d="${p}" fill="none" stroke="#0a5fa8" stroke-width="2.5" stroke-linejoin="round"/>`;
+  const step=tmax>1200?300:tmax>480?120:tmax>240?60:tmax>90?30:10;for(let t=0;t<=tmax;t+=step)if(W>=520||t%(step*2)===0)g+=`<text x="${X(t)}" y="${H-5}" text-anchor="middle" font-size="12" fill="currentColor" opacity=".7">${fm(t)}</text>`;
+  for(const l of d.lens)g+=`<line x1="${X(l.touch)}" x2="${X(l.touch)}" y1="${pt}" y2="${H-pb}" stroke="#e0322b" opacity=".5"/>`;
+  let p='',on=false;for(const e of sm){if(e.st!=='ok'){on=false;continue;}p+=(on?'L':'M')+X(e.t).toFixed(1)+' '+Y(e.v).toFixed(1);on=true;}
+  s.innerHTML=g+`<path d="${p}" fill="none" stroke="#0a5fa8" stroke-width="2.5" stroke-linejoin="round"/><line id="cur" y1="${pt}" y2="${H-pb}" stroke="currentColor" opacity="0"/>`;
 }
-$('bCopy').onclick=()=>{const L=S.L,c='趟,時間(s),速度(m/s),配速/100m(s),之後休息(s)\n'+T.lens.map((l,i)=>[i+1,l.t.toFixed(2),(L/l.t).toFixed(3),(l.t*100/L).toFixed(1),l.rest.toFixed(1)].join(',')).join('\n');
-  navigator.clipboard.writeText(c).then(()=>{$('bCopy').textContent='已複製';setTimeout(()=>$('bCopy').textContent='複製 CSV',1500);}).catch(()=>{$('bCopy').textContent='無法複製';});};
+$('chart').addEventListener('pointermove',e=>{
+  const d=data().samples;if(!CH||!d.length)return;const r=$('chart').getBoundingClientRect(),t=(e.clientX-r.left-CH.pl)/(CH.W-CH.pl-CH.pr)*CH.tmax;
+  let b=d[0];for(const x of d)if(Math.abs(x.t-t)<Math.abs(b.t-t))b=x;const c=$('cur');c.setAttribute('x1',CH.X(b.t));c.setAttribute('x2',CH.X(b.t));c.setAttribute('opacity','.4');
+  const st={ok:'看得到泳帽',pred:'水下預測',lost:'看不到'}[b.st]||'';
+  $('readout').innerHTML=`<b>${fmt(b.t)}</b> · 第 ${b.lap} 趟 · 位置 <b>${b.x.toFixed(1)} m</b> · 速度 <b>${b.v.toFixed(2)} m/s</b>（配速 ${b.v>.2?fm(100/b.v):'–'}/100m）· ${st}`;
+});
+
+// ---------- exports ----------
+const EMB=(()=>{try{return window.self!==window.top;}catch(e){return true;}})();
+const STN={ok:'追蹤',pred:'預測',lost:'看不到'};
+function csvCurve(d){return'時間(s),位置(m),速度(m/s),配速/100m(s),趟次,狀態\n'+d.samples.map(e=>[e.t.toFixed(2),e.x.toFixed(2),e.v.toFixed(3),e.v>.2?(100/e.v).toFixed(1):'',e.lap,STN[e.st]||''].join(',')).join('\n');}
+function csvSplit(d){return'趟,時間(s),速度(m/s),配速/100m(s),觸牆時刻(s),之後休息(s)\n'+d.lens.map((l,i)=>[i+1,l.t.toFixed(2),(d.L/l.t).toFixed(3),(l.t*100/d.L).toFixed(1),l.touch.toFixed(2),l.rest.toFixed(1)].join(',')).join('\n');}
+function jsonAll(d){return JSON.stringify({app:'泳道追蹤器',date:dstr(d.date),poolLength_m:d.L,summary:Object.fromEntries(Object.entries(summary(d)).map(([k,v])=>[k,Number.isFinite(v)?+v.toFixed(3):null])),splits:d.lens.map(({t,rest,touch},i)=>({lap:i+1,time_s:t,touch_s:touch,rest_after_s:rest})),samples:d.samples},null,1);}
+function png(d){
+  const W=1600,H=1000,c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d'),m=summary(d),sm=d.samples;
+  g.fillStyle='#fff';g.fillRect(0,0,W,H);g.fillStyle='#0a5fa8';g.fillRect(0,0,W,120);
+  g.fillStyle='#fff';g.font='700 44px "Noto Sans TC",sans-serif';g.fillText('游泳紀錄  '+(dstr(d.date)||''),50,76);
+  g.font='500 26px "Noto Sans TC",sans-serif';g.textAlign='right';g.fillText(d.L+' m 池',W-50,76);g.textAlign='left';
+  const it=[[m.dist+' m','距離'],[fmt(m.tot),'總時間'],[f2(m.avgV)+' m/s','平均速度'],[fm(m.pace),'配速/100m'],[fmt(m.best),'最快一趟'],[f2(m.maxV)+' m/s','最高速度']];
+  it.forEach(([b,l],i)=>{const x=50+i*255;g.fillStyle='#0b1c2c';g.font='600 46px "Barlow Condensed",sans-serif';g.fillText(b,x,200);g.fillStyle='#4a6074';g.font='400 22px "Noto Sans TC",sans-serif';g.fillText(l,x,234);});
+  const L0=110,R0=W-50,T0=290,B0=H-80,tmax=Math.max(30,sm.length?sm[sm.length-1].t:0),vmax=Math.max(1.5,Math.ceil(Math.max(0,...sm.map(e=>e.v))*2)/2);
+  const X=t=>L0+(R0-L0)*t/tmax,Y=v=>T0+(B0-T0)*(1-v/vmax);g.font='400 22px sans-serif';g.textAlign='right';
+  for(let v=0;v<=vmax+1e-6;v+=.5){g.strokeStyle='#e2e8f0';g.lineWidth=1;g.beginPath();g.moveTo(L0,Y(v));g.lineTo(R0,Y(v));g.stroke();g.fillStyle='#4a6074';g.fillText(v.toFixed(1),L0-12,Y(v)+7);}
+  g.textAlign='center';const step=tmax>1200?300:tmax>480?120:tmax>240?60:tmax>90?30:10;for(let t=0;t<=tmax;t+=step)g.fillText(fm(t),X(t),B0+36);
+  g.save();g.translate(36,(T0+B0)/2);g.rotate(-Math.PI/2);g.fillText('速度 m/s',0,0);g.restore();
+  g.strokeStyle='rgba(224,50,43,.55)';g.lineWidth=2;for(const l of d.lens){g.beginPath();g.moveTo(X(l.touch),T0);g.lineTo(X(l.touch),B0);g.stroke();}
+  g.strokeStyle='#0a5fa8';g.lineWidth=4;g.lineJoin='round';g.beginPath();let on=false;for(const e of sm){if(e.st!=='ok'){on=false;continue;}on?g.lineTo(X(e.t),Y(e.v)):g.moveTo(X(e.t),Y(e.v));on=true;}g.stroke();
+  return new Promise(r=>c.toBlob(r,'image/png'));
+}
+function fname(d,ext){return`swim-${dstr(d.date||Date.now(),true)}-${ext}`;}
+function csvBlob(t){return new Blob(['﻿'+t],{type:'text/csv;charset=utf-8'});}
+function save(name,blob){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},3000);}
+function need(){const d=data();if(!d.samples.length){$('xNote').textContent='還沒有數據：開始游之後（離牆出發後）才會開始記錄。';return null;}return d;}
+$('xCurve').onclick=()=>{const d=need();if(d)save(fname(d,'curve.csv'),csvBlob(csvCurve(d)));};
+$('xSplit').onclick=()=>{const d=need();if(d)save(fname(d,'splits.csv'),csvBlob(csvSplit(d)));};
+$('xJson').onclick=()=>{const d=need();if(d)save(fname(d,'session.json'),new Blob([jsonAll(d)],{type:'application/json'}));};
+$('xPng').onclick=async()=>{const d=need();if(d)save(fname(d,'chart.png'),await png(d));};
+$('xCopy').onclick=()=>{const d=need();if(!d)return;const m=summary(d);
+  const txt=`游泳紀錄 ${dstr(d.date)}（${d.L} m 池）\n距離 ${m.dist} m，總時間 ${fmt(m.tot)}，平均速度 ${f2(m.avgV)} m/s，配速 ${fm(m.pace)}/100m\n\n[分段]\n${csvSplit(d)}\n\n[速度曲線]\n${csvCurve(d)}`;
+  navigator.clipboard.writeText(txt).then(()=>{$('xNote').textContent='已複製，可以貼到 Excel、Google 試算表或記事本。';}).catch(()=>{$('xNote').textContent='無法複製到剪貼簿。';});};
+if(navigator.canShare&&!EMB){try{if(navigator.canShare({files:[new File(['x'],'a.csv',{type:'text/csv'})]}))$('xShare').hidden=false;}catch(e){}}
+$('xShare').onclick=async()=>{const d=need();if(!d)return;const files=[new File([csvBlob(csvCurve(d))],fname(d,'curve.csv'),{type:'text/csv'}),new File([csvBlob(csvSplit(d))],fname(d,'splits.csv'),{type:'text/csv'}),new File([await png(d)],fname(d,'chart.png'),{type:'image/png'})];
+  try{await navigator.share({files,title:'游泳紀錄 '+dstr(d.date)});}catch(e){}};
+if(EMB)$('xNote').textContent='在 Claude 的視窗裡無法下載檔案，請用「複製全部數據」；用手機網址開啟時下載和分享都能用。';
 
 // ---------- main loop ----------
 function loop(){
@@ -445,9 +560,9 @@ function loop(){
   const t=S.src.time();
   if(S.lastT===null||t!==S.lastT){const dt=S.lastT===null?0:Math.max(0,Math.min(.5,t-S.lastT));S.lastT=t;
     if(S.Hil&&S.target&&!S.frozen){pctx.drawImage(S.src.el,0,0,PW,PH);track(t,dt,detect(pctx.getImageData(0,0,PW,PH).data));}}
-  render();board();if(now-chartAt>500){chartAt=now;chart();}
+  render();board();if(now-chartAt>500){chartAt=now;chart();if(!S.view)renderStats();}
 }
-window.__dbg={S,T,kf};
+window.__dbg={S,T,kf};renderHist();
 setSource(demo(),'demo');
 requestAnimationFrame(loop);
 }
