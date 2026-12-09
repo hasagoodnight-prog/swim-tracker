@@ -25,6 +25,8 @@ input,select,textarea{-webkit-user-select:auto;user-select:auto}
 /* full-screen editing (calibration / cap registration) */
 .stage.edit{position:fixed;z-index:60;border-radius:0;aspect-ratio:auto;background:#000;transform-origin:center center}
 .stage.edit canvas{inset:auto}
+.fsb{position:absolute;right:8px;bottom:8px;width:40px;height:40px;border-radius:10px;border:0;background:rgba(2,18,31,.65);color:#fff;font-size:22px;line-height:1;z-index:2}
+.stage.edit .fsb{display:none}
 .ebar{display:none;position:absolute;left:0;right:0;bottom:0;height:60px;box-sizing:border-box;padding:8px 10px;gap:8px;align-items:center;background:rgba(2,18,31,.92)}
 .stage.edit .ebar{display:flex}
 .ebar .msg{flex:1;color:#fff;font-size:14px;line-height:1.3}
@@ -110,7 +112,7 @@ th:first-child,td:first-child{text-align:left}
 <main class="band">
   <section class="first">
     <div>
-      <div class="stage" id="stage"><canvas id="cv"></canvas><div class="ebar"><span class="msg" id="eMsg"></span><button type="button" id="eUndo">上一步</button><button type="button" id="eCancel">取消</button><button type="button" class="ok" id="eOk">完成</button></div></div>
+      <div class="stage" id="stage"><canvas id="cv"></canvas><button type="button" class="fsb" id="bFull" aria-label="全螢幕">⛶</button><div class="ebar"><span class="msg" id="eMsg"></span><button type="button" id="eUndo">上一步</button><button type="button" id="eCancel">取消</button><button type="button" class="ok" id="eOk">完成</button></div></div>
       <div class="steps">
         <button id="bCap" type="button">① 登錄泳帽</button>
         <button id="bCal" type="button">② 校正泳道</button>
@@ -234,7 +236,7 @@ function ransac(m){
 }
 function setRef(el,corners){S.ref={f:features(el,RW,RH,1,400),corners:corners.map(c=>c.slice())};}
 function register(){
-  const el=S.src.el,cur=[];for(const s of[1,.8,1.25])cur.push(...features(el,Math.round(RW*s),Math.round(RH*s),s,350));
+  const el=S.src.el,cur=[];for(const s of(S.align.st==='ok'&&!S.occ&&!S.pend?[1,.8]:[1,.8,1.25]))cur.push(...features(el,Math.round(RW*s),Math.round(RH*s),s,350));
   const r=ransac(matchF(S.ref.f,cur));
   if(!r||r.n<15||r.ratio<.2){S.align.fails++;S.align.st=S.align.fails>=3?'lost':'pred';S.align.n=r?r.n:0;if(S.align.st==='lost')S.pend=null;S.regAt=performance.now()-1000;return;}
   S.align={st:'ok',n:r.n,fails:0};
@@ -362,7 +364,7 @@ function frameEl(){return S.frozen?fc:S.src.el;}
 function fullQ(){return{x:0,y:0,w:1,h:1,W:640,H:Math.round(640*S.src.h/S.src.w),rr:1,full:true};}
 function laneQ(cs){const m=.04,xs=cs.map(c=>c[0]),ys=cs.map(c=>c[1]);
   const x=Math.max(0,Math.min(...xs)-m),y=Math.max(0,Math.min(...ys)-m),w=Math.min(1,Math.max(...xs)+m)-x,h=Math.min(1,Math.max(...ys)+m)-y;
-  const sw=w*S.src.w,sh=h*S.src.h,k=Math.min(1,Math.sqrt(420000/(sw*sh))),W=Math.max(32,Math.round(sw*k)),H=Math.max(32,Math.round(sh*k));
+  const sw=w*S.src.w,sh=h*S.src.h,k=Math.min(1,Math.sqrt(PX.budget/(sw*sh))),W=Math.max(32,Math.round(sw*k)),H=Math.max(32,Math.round(sh*k));
   return{x,y,w,h,W,H,rr:Math.max(1,(W/w)/640)};}
 function setSpace(Q){S.Q=Q;PW=Q.W;PH=Q.H;pc.width=mc.width=PW;pc.height=mc.height=PH;BG=null;}
 function grab(el,Q,c,cx){Q=Q||S.Q;c=c||pc;cx=cx||pctx;cx.drawImage(el,Q.x*S.src.w,Q.y*S.src.h,Q.w*S.src.w,Q.h*S.src.h,0,0,c.width,c.height);return cx.getImageData(0,0,c.width,c.height).data;}
@@ -374,7 +376,9 @@ const sc=document.createElement('canvas'),scx=sc.getContext('2d',{willReadFreque
 const ycc=(r,g,b)=>[.299*r+.587*g+.114*b,128-.1687*r-.3313*g+.5*b,128+.5*r-.4187*g-.0813*b];
 function ccRGB(t){const cb=t.cb-128,cr=t.cr-128,c=v=>Math.max(0,Math.min(255,Math.round(v)));return`rgb(${c(t.y+1.402*cr)},${c(t.y-.344*cb-.714*cr)},${c(t.y+1.772*cb)})`;}
 function capDist(t,Y,Cb,Cr,k){const a=(Y-t.y)/(t.sy*k),b=(Cb-t.cb)/(t.sc*k),c=(Cr-t.cr)/(t.sc*k);return a*a+b*b+c*c;}
-let BG=null,FQ=null;const NLn=()=>+$('nl').value||1;
+let BG=null,FQ=null;
+// performance: phones start with a smaller analysis budget; it adapts to how long each frame takes
+const MOBILE=matchMedia('(pointer:coarse)').matches,PX={budget:MOBILE?200000:420000,ms:0,n:0,last:0};const NLn=()=>+$('nl').value||1;
 function bgInit(d){FQ=new Float32Array(PW*PH);BG=new Float32Array(PW*PH*3);for(let p=0;p<PW*PH;p++){const i=p*4,c=ycc(d[i],d[i+1],d[i+2]);BG[p*3]=c[0];BG[p*3+1]=c[1];BG[p*3+2]=c[2];}}
 function sampleCap(nx,ny){
   const Q=S.Q&&!S.Q.full&&S.Hil&&inQ(S.Q,[nx,ny],0)?S.Q:fullQ(),QW=Q.W,QH=Q.H,rr=Q.rr,same=Q===S.Q;sc.width=QW;sc.height=QH;
@@ -405,20 +409,23 @@ function commit(nx,ny){
 const cl=v=>Math.min(1,Math.max(0,v));
 const ptr=e=>{const r=cv.getBoundingClientRect();return S.rot?[cl((e.clientY-r.top)/r.height),cl(1-(e.clientX-r.left)/r.width)]:[cl((e.clientX-r.left)/r.width),cl((e.clientY-r.top)/r.height)];};
 // full-screen editing; on a portrait phone the (landscape) picture is turned 90° to use the whole screen
-function layoutStage(){const st=$('stage'),ed=S.mode==='cap'||S.mode==='corners';st.classList.toggle('edit',ed);document.body.style.overflow=ed?'hidden':'';
-  if(!ed){S.rot=false;st.style.cssText='';cv.style.width=cv.style.height=cv.style.left=cv.style.top='';sizeCanvas();return;}
+function layoutStage(){const st=$('stage'),ed=!!(S.mode==='cap'||S.mode==='corners'||S.big);st.classList.toggle('edit',ed);document.body.style.overflow=ed?'hidden':'';
+  if(!ed){S.rot=false;const ar=S.src?S.src.w/S.src.h:16/9;
+    // the picture box follows the camera's real shape (portrait stays portrait), at most 70% of the screen height
+    st.style.cssText=`aspect-ratio:${ar};width:min(100%,${Math.round(innerHeight*.7*ar)}px);margin:0 auto`;cv.style.width=cv.style.height=cv.style.left=cv.style.top='';sizeCanvas();return;}
   const vw=innerWidth,vh=innerHeight,ar=S.src?S.src.w/S.src.h:16/9;S.rot=vh>vw&&ar>1;
   const W=S.rot?vh:vw,H=S.rot?vw:vh;st.style.cssText=`width:${W}px;height:${H}px;left:${(vw-W)/2}px;top:${(vh-H)/2}px;transform:${S.rot?'rotate(90deg)':'none'}`;
   const BH=60,aw=W,ah=H-BH;let w=aw,h=aw/ar;if(h>ah){h=ah;w=ah*ar;}
   cv.style.width=w+'px';cv.style.height=h+'px';cv.style.left=(aw-w)/2+'px';cv.style.top=(ah-h)/2+'px';sizeCanvas();}
-addEventListener('resize',()=>{if(S.mode==='cap'||S.mode==='corners')layoutStage();});
-function editMsg(){const n=S.corners.length,next=['起點牆近側','起點牆遠側','終點牆遠側','終點牆近側'];
+addEventListener('resize',()=>layoutStage());
+$('bFull').onclick=()=>{S.big=true;syncSteps();};
+function editMsg(){if(S.big&&S.mode!=='cap'&&S.mode!=='corners'){$('eMsg').textContent=S.Hil?'':'';$('eUndo').style.display=$('eOk').style.display='none';$('eCancel').textContent='關閉';return;}$('eCancel').textContent='取消';const n=S.corners.length,next=['起點牆近側','起點牆遠側','終點牆遠側','終點牆近側'];
   $('eMsg').textContent=S.mode==='cap'?'按住泳帽，對準正中央再放開':n<4?`點第 ${n+1} 個角：${next[n]}`:'拖曳黃點微調，好了按完成';
   $('eUndo').style.display=S.mode==='corners'?'':'none';$('eUndo').disabled=!S.corners.length;$('eOk').style.display=S.mode==='corners'?'':'none';$('eOk').disabled=S.corners.length<4;}
 function finishCorners(){calibrate();setRef(fc,S.corners);S.frozen=false;S.mode='idle';S.align={st:'ok',n:S.ref.f.length,fails:0};S.regAt=0;BG=null;
   if(S.kind!=='demo'){const j=document.createElement('canvas');j.width=640;j.height=Math.round(640*S.src.h/S.src.w);j.getContext('2d').drawImage(fc,0,0,j.width,j.height);
     store.set({ref:{corners:S.corners,aspect:S.src.w/S.src.h,jpg:j.toDataURL('image/jpeg',.8)},L:S.L});}syncSteps();}
-function cancelEdit(){if(S.frozen){S.frozen=false;S.corners=S.prev.corners;S.ref=S.prev.ref;if(S.corners.length===4)calibrate();}S.mode='idle';S.touch=null;S.drag=null;syncSteps();}
+function cancelEdit(){if(S.big&&S.mode!=='cap'&&S.mode!=='corners'){S.big=false;syncSteps();return;}if(S.frozen){S.frozen=false;S.corners=S.prev.corners;S.ref=S.prev.ref;if(S.corners.length===4)calibrate();}S.mode='idle';S.touch=null;S.drag=null;syncSteps();}
 $('eUndo').onclick=()=>{S.corners.pop();syncSteps();};
 $('eCancel').onclick=cancelEdit;
 $('eOk').onclick=()=>{if(S.mode==='corners'&&S.corners.length===4)finishCorners();};
@@ -566,7 +573,7 @@ function stopRun(){if(T.inZone&&T.best)finishLen();T.stopped=true;if(S.kind!=='d
 
 // ---------- rendering ----------
 function fmt(s){if(!(s>=0))return'–';const m=Math.floor(s/60),r=s-m*60;return m+':'+(r<10?'0':'')+r.toFixed(1);}
-function sizeCanvas(){const dpr=Math.min(2,devicePixelRatio||1);cv.width=Math.max(1,Math.round(cv.clientWidth*dpr));cv.height=Math.max(1,Math.round(cv.clientHeight*dpr));}
+function sizeCanvas(){const dpr=Math.min(MOBILE?1.5:2,devicePixelRatio||1);cv.width=Math.max(1,Math.round(cv.clientWidth*dpr));cv.height=Math.max(1,Math.round(cv.clientHeight*dpr));}
 const roS=new ResizeObserver(sizeCanvas);roS.observe($('stage'));
 function render(){
   const W=cv.width,H=cv.height;ctx.clearRect(0,0,W,H);if(!S.src)return;
@@ -726,7 +733,12 @@ function loop(){
   if(S.ref&&!S.frozen&&$('aa').checked&&now-S.regAt>(S.align.st==='ok'?1500:600)){S.regAt=now;register();}
   const t=S.src.time();
   if(S.lastT===null||t!==S.lastT){const dt=S.lastT===null?0:Math.max(0,Math.min(.5,t-S.lastT));S.lastT=t;
-    if(S.Hil&&S.target&&!S.frozen){track(t,dt,detect(grab(S.src.el)));}}
+    // at most ~20 analysed frames per second on a phone (plenty for swimming)
+    if(S.Hil&&S.target&&!S.frozen&&(!MOBILE||S.kind==='demo'||now-PX.last>=48)){PX.last=now;const t0=performance.now();track(t,dt,detect(grab(S.src.el)));
+      const ms=performance.now()-t0;PX.ms=PX.n?PX.ms*.9+ms*.1:ms;PX.n++;
+      // too slow: analyse fewer pixels (re-cut the lane area); fast enough for a while: allow a bit more
+      if(PX.n>30&&PX.ms>24&&PX.budget>70000){PX.budget=Math.round(PX.budget*.7);PX.n=0;S.Q=null;calibrate();}
+      else if(PX.n>300&&PX.ms<8&&PX.budget<420000){PX.budget=Math.min(420000,Math.round(PX.budget*1.3));PX.n=0;S.Q=null;calibrate();}}}
   render();board();if(now-chartAt>500){chartAt=now;chart();if(!S.view)renderStats();}
 }
 window.__dbg={S,T,kf};window.__calib=()=>calibrate();renderHist();
