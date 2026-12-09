@@ -537,7 +537,11 @@ function png(d){
 }
 function fname(d,ext){return`swim-${dstr(d.date||Date.now(),true)}-${ext}`;}
 function csvBlob(t){return new Blob(['﻿'+t],{type:'text/csv;charset=utf-8'});}
-function save(name,blob){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},3000);}
+let DL=null;try{window.claude?.use?.('downloads')?.then(n=>{DL=n;if(n)$('xNote').textContent='';}).catch(()=>{});}catch(e){}
+function save(name,blob){
+  if(DL){DL.save({filename:name,data:blob}).then(r=>{$('xNote').textContent=r.status==='saved'?'已下載 '+name:'';}).catch(e=>{$('xNote').textContent=e&&e.code==='declined'?'已取消下載。':'這裡無法下載，請用「複製全部數據」。';});return;}
+  if(EMB){$('xNote').textContent='在這個視窗裡無法下載檔案，請用「複製全部數據」，或用手機網址開啟。';return;}
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},3000);}
 function need(){const d=data();if(!d.samples.length){$('xNote').textContent='還沒有數據：開始游之後（離牆出發後）才會開始記錄。';return null;}return d;}
 $('xCurve').onclick=()=>{const d=need();if(d)save(fname(d,'curve.csv'),csvBlob(csvCurve(d)));};
 $('xSplit').onclick=()=>{const d=need();if(d)save(fname(d,'splits.csv'),csvBlob(csvSplit(d)));};
@@ -549,7 +553,7 @@ $('xCopy').onclick=()=>{const d=need();if(!d)return;const m=summary(d);
 if(navigator.canShare&&!EMB){try{if(navigator.canShare({files:[new File(['x'],'a.csv',{type:'text/csv'})]}))$('xShare').hidden=false;}catch(e){}}
 $('xShare').onclick=async()=>{const d=need();if(!d)return;const files=[new File([csvBlob(csvCurve(d))],fname(d,'curve.csv'),{type:'text/csv'}),new File([csvBlob(csvSplit(d))],fname(d,'splits.csv'),{type:'text/csv'}),new File([await png(d)],fname(d,'chart.png'),{type:'image/png'})];
   try{await navigator.share({files,title:'游泳紀錄 '+dstr(d.date)});}catch(e){}};
-if(EMB)$('xNote').textContent='在 Claude 的視窗裡無法下載檔案，請用「複製全部數據」；用手機網址開啟時下載和分享都能用。';
+
 
 // ---------- main loop ----------
 function loop(){
