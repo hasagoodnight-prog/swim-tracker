@@ -402,8 +402,11 @@ function sampleCap(nx,ny){
   kf.init=false;if(same){const[u,v]=ap(S.Hil,sx,sy);if(u>=0&&u<=1&&v>=0&&v<=S.L){T.u=u;kf.x=v;kf.v=0;kf.P=[[1,0],[0,4]];kf.init=true;T.lastMeas=S.lastT??0;}}
   S.mode='idle';hint((warn?warn+' ':'')+'泳帽已登錄，黃色區域是抓到的範圍。'+(S.Hil?'按「③ 準備出發」後下水。':'接著按「② 校正泳道」。'));syncSteps();return true;
 }
+// if corners 3 and 4 were tapped in the wrong order the outline crosses itself (bow-tie); keep 1-2 as the start wall and swap 3/4
+function untangle(c){if(c.length!==4)return;const cr=(a,b,p)=>(b[0]-a[0])*(p[1]-a[1])-(b[1]-a[1])*(p[0]-a[0]),x=(a,b,c2,d)=>cr(a,b,c2)*cr(a,b,d)<0&&cr(c2,d,a)*cr(c2,d,b)<0;
+  if(x(c[1],c[2],c[3],c[0])){const t=c[2];c[2]=c[3];c[3]=t;}}
 function commit(nx,ny){
-  if(S.mode==='corners'){if(S.drag!=null){S.drag=null;}else if(S.corners.length<4)S.corners.push([nx,ny]);syncSteps();}
+  if(S.mode==='corners'){if(S.drag!=null){S.drag=null;}else if(S.corners.length<4)S.corners.push([nx,ny]);untangle(S.corners);syncSteps();}
   else if(S.mode==='cap')sampleCap(nx,ny);
 }
 const cl=v=>Math.min(1,Math.max(0,v));
@@ -422,7 +425,7 @@ $('bFull').onclick=()=>{S.big=true;syncSteps();};
 function editMsg(){if(S.big&&S.mode!=='cap'&&S.mode!=='corners'){$('eMsg').textContent=S.Hil?'':'';$('eUndo').style.display=$('eOk').style.display='none';$('eCancel').textContent='關閉';return;}$('eCancel').textContent='取消';const n=S.corners.length,next=['起點牆近側','起點牆遠側','終點牆遠側','終點牆近側'];
   $('eMsg').textContent=S.mode==='cap'?'按住泳帽，對準正中央再放開':n<4?`點第 ${n+1} 個角：${next[n]}`:'拖曳黃點微調，好了按完成';
   $('eUndo').style.display=S.mode==='corners'?'':'none';$('eUndo').disabled=!S.corners.length;$('eOk').style.display=S.mode==='corners'?'':'none';$('eOk').disabled=S.corners.length<4;}
-function finishCorners(){calibrate();setRef(fc,S.corners);S.frozen=false;S.mode='idle';S.align={st:'ok',n:S.ref.f.length,fails:0};S.regAt=0;BG=null;
+function finishCorners(){untangle(S.corners);calibrate();setRef(fc,S.corners);S.frozen=false;S.mode='idle';S.align={st:'ok',n:S.ref.f.length,fails:0};S.regAt=0;BG=null;
   if(S.kind!=='demo'){const j=document.createElement('canvas');j.width=640;j.height=Math.round(640*S.src.h/S.src.w);j.getContext('2d').drawImage(fc,0,0,j.width,j.height);
     store.set({ref:{corners:S.corners,aspect:S.src.w/S.src.h,jpg:j.toDataURL('image/jpeg',.8)},L:S.L});}syncSteps();}
 function cancelEdit(){if(S.big&&S.mode!=='cap'&&S.mode!=='corners'){S.big=false;syncSteps();return;}if(S.frozen){S.frozen=false;S.corners=S.prev.corners;S.ref=S.prev.ref;if(S.corners.length===4)calibrate();}S.mode='idle';S.touch=null;S.drag=null;syncSteps();}
@@ -610,6 +613,7 @@ function board(){
   const tg=S.target,sw=tg?` <span class="capsw" style="background:${ccRGB(tg)}"></span>`:'';
   if(!tg)chip('tState','','尚未登錄泳帽');
   else if(!S.Hil)chip('tState','ok','','泳帽已登錄'+sw);
+  else if(S.align.st==='lost'&&$('aa').checked&&S.ref)chip('tState','lost','','鏡頭動了，暫停偵測'+sw);
   else if(S.occ)chip('tState','pred','','畫面被擋住，暫停偵測，用預測位置補上'+sw);
   else if(T.started&&T.waitPush&&!T.stopped)chip('tState',kf.init?'pred':'','',(kf.init?'看到你了，等你離牆出發':'等待泳帽出現在水道裡')+sw);
   else chip('tState',T.st==='ok'?'ok':T.st==='pred'?'pred':'lost','',(T.st==='ok'?'追蹤中':T.st==='pred'?'水下／暫時看不到，預測位置中':'看不到泳帽')+sw);
