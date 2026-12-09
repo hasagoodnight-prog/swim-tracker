@@ -259,8 +259,7 @@ const demo=(()=>{
   const sp=Array.from({length:90},()=>[rnd()*L,rnd()*4,rnd()*6.28]);
   // static deck: wall, windows, banners, towels, kickboards, starting blocks
   b.fillStyle='#cfd8de';b.fillRect(0,0,W,H);b.fillStyle='#e9eef1';b.fillRect(0,0,W,120);
-  for(let i=0;i<9;i++){const x=20+i*105+rnd()*20,w=60+rnd()*30;b.fillStyle='#7fb3d5';b.fillRect(x,18,w,55);b.strokeStyle='#5b6b78';b.lineWidth=3;b.strokeRect(x,18,w,55);b.beginPath();b.moveTo(x+w/2,18);b.lineTo(x+w/2,73);b.stroke();}
-  b.font='700 22px sans-serif';[['SWIM CLUB',90,108,'#0a5fa8'],['25M',430,108,'#e0322b'],['NO DIVING',620,108,'#0b1f33']].forEach(([s,x,y,col])=>{b.fillStyle=col;b.fillText(s,x,y);});
+  for(let i=0;i<9;i++){rnd();rnd();}
   const cols=['#e0322b','#16a34a','#f97316','#7c3aed','#0ea5e9','#111827','#db2777'];
   for(let i=0;i<26;i++){const top=rnd()<.5,x=rnd()*920,y=top?130+rnd()*50:490+rnd()*35,w=18+rnd()*46,h=8+rnd()*16;b.save();b.translate(x,y);b.rotate((rnd()-.5)*.8);b.fillStyle=cols[i%cols.length];b.fillRect(0,0,w,h);b.fillStyle='rgba(255,255,255,.7)';b.fillRect(w*.2,h*.3,w*.25,h*.4);b.restore();}
   for(let y=0;y<4;y++){const p=ap(Hp,-.9,y+.5);b.fillStyle='#334155';b.fillRect(p[0]-12,p[1]-9,24,18);b.fillStyle='#fff';b.font='700 13px sans-serif';b.fillText(String(y+1),p[0]-4,p[1]+5);}
