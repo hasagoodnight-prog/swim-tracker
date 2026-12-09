@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>泳道追蹤器</title>
+<title>Swim Lane Tracker</title>
 <meta name="claude:search" content="手機架在泳池邊的游泳計時與追蹤工具。先在池邊登錄泳帽顏色、點泳道四角校正，架好手機後畫面會自動對位，離牆出發時自動開始計時，即時算出位置、速度、趟數與分段時間。外觀像泳池計時記分板，附速度曲線與分段表，可用相機、影片或內建示範泳池。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
@@ -32,8 +32,6 @@ button:active{transform:translateY(1px)}
 .first{display:grid;grid-template-columns:minmax(0,62fr) minmax(0,38fr);gap:20px;max-width:1280px;margin:auto}
 .stage{position:relative;background:#02121f;border-radius:14px;overflow:hidden;aspect-ratio:16/9;touch-action:manipulation}
 .stage canvas{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair}
-.hint{margin-top:8px;background:rgba(2,18,31,.85);color:#fff;border-radius:8px;padding:8px 12px;font-size:14px}
-.hint:empty{display:none}
 .steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) auto;gap:8px;margin-top:10px}
 .steps button{justify-content:center}
 .steps button.done{border-color:var(--pool);color:var(--pool);font-weight:700}
@@ -88,7 +86,7 @@ th:first-child,td:first-child{text-align:left}
 </head>
 <body>
 <header class="band top">
-  <h1>泳道追蹤器</h1>
+  <h1>Swim Lane Tracker</h1>
   <div class="src">
     <button id="sCam" type="button">開啟相機</button>
     <label class="btn">選擇影片<input id="sFile" type="file" accept="video/*"></label>
@@ -99,7 +97,7 @@ th:first-child,td:first-child{text-align:left}
 <main class="band">
   <section class="first">
     <div>
-      <div class="stage" id="stage"><canvas id="cv"></canvas></div><div class="hint" id="hint"></div>
+      <div class="stage" id="stage"><canvas id="cv"></canvas></div>
       <div class="steps">
         <button id="bCap" type="button">① 登錄泳帽</button>
         <button id="bCal" type="button">② 校正泳道</button>
@@ -315,7 +313,7 @@ function setSource(src,kind){
   for(const id of['dsL','dcL','dvL','bShake','bWalk','bMate','thErr'])$(id).style.display=kind==='demo'?'':'none';
   BG=null;Object.assign(S,{occ:false,pend:null,touch:null,capMark:null,corners:[],Hil:null,Hli:null,lastT:null,frozen:false,ref:null,mode:'idle',align:{st:'none',n:0,fails:0}});kf.init=false;resetRun();sizeCanvas();
   if(kind==='demo'){$('pl').value='25';S.L=25;src.tick();S.corners=src.corners.slice();calibrate();setRef(src.el,S.corners);S.align.st='ok';
-    S.target=null;const[x,y]=src.capAt();sampleCap(x,y);startRun();hint('示範：已登錄泳帽、已校正。右側可換泳帽顏色、模擬架設手機或有人經過鏡頭前。');}
+    S.target=null;const[x,y]=src.capAt();sampleCap(x,y);startRun();hint('示範模式：泳帽和泳道都已設定好。');}
   else{const sv=store.get();S.target=sv.cap2||null;if(sv.L){$('pl').value=String(sv.L);S.L=+sv.L;}if(sv.NL)$('nl').value=String(sv.NL);
     if(sv.ref&&Math.abs(sv.ref.aspect-src.w/src.h)<.02){const im=new Image();im.onload=()=>{if(S.src!==src)return;RH=Math.round(RW*src.h/src.w);setRef(im,sv.ref.corners);S.corners=sv.ref.corners.map(c=>c.slice());calibrate();S.align.st='pred';S.regAt=0;hint('已載入上次的泳道校正，正在對位目前畫面…');};im.src=sv.ref.jpg;}
     else hint(S.target?'已記住你的泳帽顏色。接著按「② 校正泳道」。':'先按「① 登錄泳帽」：把泳帽拿到鏡頭前，點一下它。');}
@@ -328,7 +326,7 @@ $('sCam').onclick=async()=>{
     const v=document.createElement('video');v.playsInline=true;v.muted=true;v.srcObject=s;await v.play();
     let lock=null;try{lock=await navigator.wakeLock?.request('screen');}catch(e){}
     setSource(videoSource(v,'cam',()=>{s.getTracks().forEach(t=>t.stop());lock?.release?.();}),'cam');
-  }catch(e){hint('這裡無法使用相機（在 Claude 內嵌視窗中會被擋）。請用獨立網址開啟，或改用「選擇影片」。');}
+  }catch(e){alert('這裡無法使用相機（在 Claude 內嵌視窗中會被擋）。請用獨立網址開啟，或改用「選擇影片」。');}
 };
 $('sFile').onchange=e=>{const f=e.target.files[0];if(!f)return;const v=document.createElement('video');v.playsInline=true;v.muted=true;v.src=URL.createObjectURL(f);
   v.onloadedmetadata=()=>{setSource(videoSource(v,'file',()=>{v.pause();URL.revokeObjectURL(v.src);}),'file');v.play().catch(()=>{});};e.target.value='';};
@@ -338,7 +336,8 @@ $('bMate').onclick=()=>{if(S.kind==='demo')S.src.mate();};
 $('bShake').onclick=()=>{if(S.kind==='demo')S.src.shake();};
 
 // ---------- cap & lane calibration ----------
-function hint(s){$('hint').textContent=s;}
+// no hint bar: the user asked for it to be removed
+function hint(){}
 function calibrate(){
   if(!S.Q||S.Q.full||!S.corners.every(c=>inQ(S.Q,c,.005)))setSpace(laneQ(S.corners));
   const p=S.corners.map(([x,y])=>toQ(S.Q,x,y)),L=S.L,lane=[[0,0],[1,0],[1,L],[0,L]];
@@ -521,7 +520,7 @@ function finishLen(){
   T.lenStart=rest?T.still:touch;T.startWall=T.heading;T.heading=T.heading?0:S.L;T.inZone=false;T.zoneCnt=0;T.best=null;renderTable();
 }
 function resetRun(){Object.assign(T,{started:false,stopped:false,lens:[],samples:[],inZone:false,zoneCnt:0,best:null,waitPush:true,still:0});renderTable();syncSteps();}
-function startRun(){T.started=true;T.stopped=false;T.waitPush=true;T.still=0;T.startWall=kf.init&&kf.x>S.L/2?S.L:0;hint(S.kind==='demo'?$('hint').textContent:'已就緒。下水後離牆出發，會自動開始計時。');syncSteps();}
+function startRun(){T.started=true;T.stopped=false;T.waitPush=true;T.still=0;T.startWall=kf.init&&kf.x>S.L/2?S.L:0;hint(S.kind==='demo'?'':'已就緒。下水後離牆出發，會自動開始計時。');syncSteps();}
 function stopRun(){if(T.inZone&&T.best)finishLen();T.stopped=true;if(S.kind!=='demo'&&!T.waitPush)saveSession();syncSteps();renderHist();}
 
 // ---------- rendering ----------
@@ -639,7 +638,7 @@ const EMB=(()=>{try{return window.self!==window.top;}catch(e){return true;}})();
 const STN={ok:'追蹤',pred:'預測',lost:'看不到'};
 function csvCurve(d){return'時間(s),位置(m),速度(m/s),配速/100m(s),趟次,狀態\n'+d.samples.map(e=>[e.t.toFixed(2),e.x.toFixed(2),e.v.toFixed(3),e.v>.2?(100/e.v).toFixed(1):'',e.lap,STN[e.st]||''].join(',')).join('\n');}
 function csvSplit(d){return'趟,時間(s),速度(m/s),配速/100m(s),觸牆時刻(s),之後休息(s)\n'+d.lens.map((l,i)=>[i+1,l.t.toFixed(2),(d.L/l.t).toFixed(3),(l.t*100/d.L).toFixed(1),l.touch.toFixed(2),l.rest.toFixed(1)].join(',')).join('\n');}
-function jsonAll(d){return JSON.stringify({app:'泳道追蹤器',date:dstr(d.date),poolLength_m:d.L,summary:Object.fromEntries(Object.entries(summary(d)).map(([k,v])=>[k,Number.isFinite(v)?+v.toFixed(3):null])),splits:d.lens.map(({t,rest,touch},i)=>({lap:i+1,time_s:t,touch_s:touch,rest_after_s:rest})),samples:d.samples},null,1);}
+function jsonAll(d){return JSON.stringify({app:'Swim Lane Tracker',date:dstr(d.date),poolLength_m:d.L,summary:Object.fromEntries(Object.entries(summary(d)).map(([k,v])=>[k,Number.isFinite(v)?+v.toFixed(3):null])),splits:d.lens.map(({t,rest,touch},i)=>({lap:i+1,time_s:t,touch_s:touch,rest_after_s:rest})),samples:d.samples},null,1);}
 function png(d){
   const W=1600,H=1000,c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d'),m=summary(d),sm=d.samples;
   g.fillStyle='#fff';g.fillRect(0,0,W,H);g.fillStyle='#0a5fa8';g.fillRect(0,0,W,120);
