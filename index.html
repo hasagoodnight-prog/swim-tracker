@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>Swim Lane Tracker</title>
 <meta name="claude:search" content="手機架在泳池邊的游泳計時與追蹤工具。先在池邊登錄泳帽顏色、點泳道四角校正，架好手機後畫面會自動對位，離牆出發時自動開始計時，即時算出位置、速度、趟數與分段時間。外觀像泳池計時記分板，附速度曲線與分段表，可用相機、影片或內建示範泳池。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -18,6 +18,19 @@
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0}
+/* phone: no double-tap zoom, no text selection or callout on long press */
+html{touch-action:manipulation;-webkit-text-size-adjust:100%}
+body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+input,select,textarea{-webkit-user-select:auto;user-select:auto}
+/* full-screen editing (calibration / cap registration) */
+.stage.edit{position:fixed;z-index:60;border-radius:0;aspect-ratio:auto;background:#000;transform-origin:center center}
+.stage.edit canvas{inset:auto}
+.ebar{display:none;position:absolute;left:0;right:0;bottom:0;height:60px;box-sizing:border-box;padding:8px 10px;gap:8px;align-items:center;background:rgba(2,18,31,.92)}
+.stage.edit .ebar{display:flex}
+.ebar .msg{flex:1;color:#fff;font-size:14px;line-height:1.3}
+.ebar button{flex:none;min-width:64px;height:44px;border-radius:10px;border:1px solid #31506d;background:#0f2a43;color:#fff;font:600 15px system-ui,sans-serif}
+.ebar button.ok{background:#ffd400;color:#02121f;border-color:#ffd400}
+.ebar button:disabled{opacity:.35}
 body{background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans TC",system-ui,sans-serif;overflow-x:clip}
 .band{padding:clamp(16px,3vw,32px) max(4vw,16px)}
 .top{background:var(--pool);color:#fff;display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding-block:14px}
@@ -97,7 +110,7 @@ th:first-child,td:first-child{text-align:left}
 <main class="band">
   <section class="first">
     <div>
-      <div class="stage" id="stage"><canvas id="cv"></canvas></div>
+      <div class="stage" id="stage"><canvas id="cv"></canvas><div class="ebar"><span class="msg" id="eMsg"></span><button type="button" id="eUndo">上一步</button><button type="button" id="eCancel">取消</button><button type="button" class="ok" id="eOk">完成</button></div></div>
       <div class="steps">
         <button id="bCap" type="button">① 登錄泳帽</button>
         <button id="bCal" type="button">② 校正泳道</button>
@@ -223,14 +236,14 @@ function setRef(el,corners){S.ref={f:features(el,RW,RH,1,400),corners:corners.ma
 function register(){
   const el=S.src.el,cur=[];for(const s of[1,.8,1.25])cur.push(...features(el,Math.round(RW*s),Math.round(RH*s),s,350));
   const r=ransac(matchF(S.ref.f,cur));
-  if(!r||r.n<15||r.ratio<.2){S.align.fails++;S.align.st=S.align.fails>=3?'lost':'pred';S.align.n=r?r.n:0;return;}
+  if(!r||r.n<15||r.ratio<.2){S.align.fails++;S.align.st=S.align.fails>=3?'lost':'pred';S.align.n=r?r.n:0;if(S.align.st==='lost')S.pend=null;S.regAt=performance.now()-1000;return;}
   S.align={st:'ok',n:r.n,fails:0};
   const nc=S.ref.corners.map(([x,y])=>{const p=ap(r.H,x*RW,y*RH);return[p[0]/RW,p[1]/RH];});
   let mv=0;for(let i=0;i<4;i++)mv=Math.max(mv,Math.hypot((nc[i][0]-S.corners[i][0])*nW(),(nc[i][1]-S.corners[i][1])*nH()));
   if(mv<=.8){S.pend=null;return;}
   const pd=S.pend?Math.max(...nc.map((c,i)=>Math.hypot((c[0]-S.pend[i][0])*nW(),(c[1]-S.pend[i][1])*nH()))):99;
-  if(pd>3){S.pend=nc;S.regAt=performance.now()-1200;return;}
-  S.pend=null;S.corners=nc;calibrate();if(mv>5){S.realign=true;T.uReset=true;BG=null;}
+  if(pd>3){S.pend=nc;S.pendMv=mv;S.regAt=performance.now()-1200;return;}
+  S.pend=null;S.corners=nc;calibrate();if(mv>5){S.realign=true;BG=null;}
 }
 
 // ---------- demo pool ----------
@@ -387,27 +400,44 @@ function sampleCap(nx,ny){
   S.mode='idle';hint((warn?warn+' ':'')+'泳帽已登錄，黃色區域是抓到的範圍。'+(S.Hil?'按「③ 準備出發」後下水。':'接著按「② 校正泳道」。'));syncSteps();return true;
 }
 function commit(nx,ny){
-  if(S.mode==='corners'){S.corners.push([nx,ny]);const next=['起點牆遠側','終點牆遠側','終點牆近側'];
-    if(S.corners.length<4)hint(`已點 ${S.corners.length}／4，下一個：${next[S.corners.length-1]}`);
-    else{calibrate();setRef(fc,S.corners);S.frozen=false;S.mode='idle';S.align={st:'ok',n:S.ref.f.length,fails:0};S.regAt=0;BG=null;
-      if(S.kind!=='demo'){const j=document.createElement('canvas');j.width=640;j.height=Math.round(640*S.src.h/S.src.w);j.getContext('2d').drawImage(fc,0,0,j.width,j.height);
-        store.set({ref:{corners:S.corners,aspect:S.src.w/S.src.h,jpg:j.toDataURL('image/jpeg',.8)},L:S.L});}
-      hint(S.target?'校正完成。現在可以把手機架上腳架，畫面會自動對位。然後按「③ 準備出發」。':'校正完成。接著按「① 登錄泳帽」。');syncSteps();}}
+  if(S.mode==='corners'){if(S.drag!=null){S.drag=null;}else if(S.corners.length<4)S.corners.push([nx,ny]);syncSteps();}
   else if(S.mode==='cap')sampleCap(nx,ny);
 }
-const ptr=e=>{const r=cv.getBoundingClientRect();return[Math.min(1,Math.max(0,(e.clientX-r.left)/r.width)),Math.min(1,Math.max(0,(e.clientY-r.top)/r.height))];};
-cv.addEventListener('pointerdown',e=>{if(!S.src||(S.mode!=='corners'&&S.mode!=='cap'))return;e.preventDefault();try{cv.setPointerCapture(e.pointerId);}catch(err){}S.touch=ptr(e);});
-cv.addEventListener('pointermove',e=>{if(S.touch)S.touch=ptr(e);});
-cv.addEventListener('pointercancel',()=>{S.touch=null;});
+const cl=v=>Math.min(1,Math.max(0,v));
+const ptr=e=>{const r=cv.getBoundingClientRect();return S.rot?[cl((e.clientY-r.top)/r.height),cl(1-(e.clientX-r.left)/r.width)]:[cl((e.clientX-r.left)/r.width),cl((e.clientY-r.top)/r.height)];};
+// full-screen editing; on a portrait phone the (landscape) picture is turned 90° to use the whole screen
+function layoutStage(){const st=$('stage'),ed=S.mode==='cap'||S.mode==='corners';st.classList.toggle('edit',ed);document.body.style.overflow=ed?'hidden':'';
+  if(!ed){S.rot=false;st.style.cssText='';cv.style.width=cv.style.height=cv.style.left=cv.style.top='';sizeCanvas();return;}
+  const vw=innerWidth,vh=innerHeight,ar=S.src?S.src.w/S.src.h:16/9;S.rot=vh>vw&&ar>1;
+  const W=S.rot?vh:vw,H=S.rot?vw:vh;st.style.cssText=`width:${W}px;height:${H}px;left:${(vw-W)/2}px;top:${(vh-H)/2}px;transform:${S.rot?'rotate(90deg)':'none'}`;
+  const BH=60,aw=W,ah=H-BH;let w=aw,h=aw/ar;if(h>ah){h=ah;w=ah*ar;}
+  cv.style.width=w+'px';cv.style.height=h+'px';cv.style.left=(aw-w)/2+'px';cv.style.top=(ah-h)/2+'px';sizeCanvas();}
+addEventListener('resize',()=>{if(S.mode==='cap'||S.mode==='corners')layoutStage();});
+function editMsg(){const n=S.corners.length,next=['起點牆近側','起點牆遠側','終點牆遠側','終點牆近側'];
+  $('eMsg').textContent=S.mode==='cap'?'按住泳帽，對準正中央再放開':n<4?`點第 ${n+1} 個角：${next[n]}`:'拖曳黃點微調，好了按完成';
+  $('eUndo').style.display=S.mode==='corners'?'':'none';$('eUndo').disabled=!S.corners.length;$('eOk').style.display=S.mode==='corners'?'':'none';$('eOk').disabled=S.corners.length<4;}
+function finishCorners(){calibrate();setRef(fc,S.corners);S.frozen=false;S.mode='idle';S.align={st:'ok',n:S.ref.f.length,fails:0};S.regAt=0;BG=null;
+  if(S.kind!=='demo'){const j=document.createElement('canvas');j.width=640;j.height=Math.round(640*S.src.h/S.src.w);j.getContext('2d').drawImage(fc,0,0,j.width,j.height);
+    store.set({ref:{corners:S.corners,aspect:S.src.w/S.src.h,jpg:j.toDataURL('image/jpeg',.8)},L:S.L});}syncSteps();}
+function cancelEdit(){if(S.frozen){S.frozen=false;S.corners=S.prev.corners;S.ref=S.prev.ref;if(S.corners.length===4)calibrate();}S.mode='idle';S.touch=null;S.drag=null;syncSteps();}
+$('eUndo').onclick=()=>{S.corners.pop();syncSteps();};
+$('eCancel').onclick=cancelEdit;
+$('eOk').onclick=()=>{if(S.mode==='corners'&&S.corners.length===4)finishCorners();};
+cv.addEventListener('pointerdown',e=>{if(!S.src||(S.mode!=='corners'&&S.mode!=='cap'))return;e.preventDefault();try{cv.setPointerCapture(e.pointerId);}catch(err){}S.touch=ptr(e);
+  // with all four corners placed, grab the nearest one to fine-tune it
+  if(S.mode==='corners'&&S.corners.length===4){const ar=S.src.w/S.src.h;let b=null,bd=.09;S.corners.forEach(([x,y],i)=>{const d=Math.hypot((x-S.touch[0])*ar,y-S.touch[1]);if(d<bd){bd=d;b=i;}});S.drag=b;if(b==null)S.touch=null;}});
+cv.addEventListener('pointermove',e=>{if(S.touch){S.touch=ptr(e);if(S.drag!=null)S.corners[S.drag]=S.touch.slice();}});
+cv.addEventListener('pointercancel',()=>{S.touch=null;S.drag=null;});
 cv.addEventListener('pointerup',e=>{if(!S.touch)return;const p=ptr(e);S.touch=null;commit(p[0],p[1]);});
-$('bCap').onclick=()=>{if(!S.src)return;if(S.frozen){S.frozen=false;S.corners=S.prev.corners;S.ref=S.prev.ref;if(S.corners.length===4)calibrate();}S.mode='cap';hint('把泳帽拿到鏡頭前，或在畫面上找到它。按住畫面會出現放大鏡，對準泳帽正中央再放開。黑、白、灰色泳帽也可以。');syncSteps();};
-$('bCal').onclick=()=>{if(!S.src)return;if(!S.frozen)S.prev={corners:S.corners.slice(),ref:S.ref};fc.width=S.src.w;fc.height=S.src.h;fctx.drawImage(S.src.el,0,0);S.frozen=true;S.mode='corners';S.corners=[];S.Hil=null;S.idx=null;S.ref=null;resetRun();
+$('bCap').onclick=()=>{if(!S.src)return;if(S.frozen){S.frozen=false;S.corners=S.prev.corners;S.ref=S.prev.ref;if(S.corners.length===4)calibrate();}S.mode='cap';S.drag=null;hint('把泳帽拿到鏡頭前，或在畫面上找到它。按住畫面會出現放大鏡，對準泳帽正中央再放開。黑、白、灰色泳帽也可以。');syncSteps();};
+$('bCal').onclick=()=>{if(!S.src)return;if(!S.frozen)S.prev={corners:S.corners.slice(),ref:S.ref};fc.width=S.src.w;fc.height=S.src.h;fctx.drawImage(S.src.el,0,0);S.frozen=true;S.mode='corners';S.drag=null;S.corners=[];S.Hil=null;S.Hli=null;S.mask=null;S.idx=null;S.ref=null;resetRun();
   hint('畫面已凍結，手晃也沒關係。按住會出現放大鏡，放開才算數。依序點：起點牆近側 → 起點牆遠側 → 終點牆遠側 → 終點牆近側');syncSteps();};
 $('bGo').onclick=()=>{if(!S.target||!S.Hil){hint('請先完成 ① 登錄泳帽 和 ② 校正泳道。');return;}T.started&&!T.stopped?stopRun():(resetRun(),startRun());};
 $('bReset').onclick=()=>{resetRun();};
 $('nl').onchange=()=>{if(S.kind!=='demo')store.set({NL:+$('nl').value});};
 $('pl').onchange=()=>{S.L=+$('pl').value;if(S.corners.length===4)calibrate();if(S.kind!=='demo')store.set({L:S.L});resetRun();};
 function syncSteps(){
+  layoutStage();editMsg();
   cv.style.touchAction=S.mode==='cap'||S.mode==='corners'?'none':'';
   $('bCap').className=S.mode==='cap'?'act':(S.target?'done':'');
   $('bCal').className=S.mode==='corners'?'act':(S.Hil?'done':'');
@@ -439,16 +469,24 @@ function detect(d){
   }
   if(md)mctx.putImageData(md,0,0);S.mask=md?mc:null;
   // someone walking past the camera: a large part of the lane changes at once
-  const wasOcc=S.occ;S.occ=fgN>Math.max(fgT,S.idx.length*.3)*.2;
-  if(S.occ&&!wasOcc)S.occSince=performance.now();
+  S.fgFrac=fgT?fgN/fgT:0;
+  // the view suddenly changes much more than usual: someone in front of the camera, or the camera itself moved.
+  // Either way measured positions can't be trusted: predict only, and check the alignment right away.
+  const fr=fgN/Math.max(fgT,S.idx.length*.3),wasOcc=S.occ;S.occ=fr>Math.max(.1,4*(S.fgBase||.02));
+  // mildly unusual: just check the alignment sooner, keep measuring
+  if(fr>Math.max(.04,2.5*(S.fgBase||.02))&&performance.now()-S.regAt>400)S.regAt=0;
+  if(!S.occ)S.fgBase=(S.fgBase||fr)+(fr-(S.fgBase||fr))*.02;
+  if(S.occ&&!wasOcc){S.occSince=performance.now();S.regAt=0;}
   // blocked for a long time without the camera having moved: the scene itself changed (light, objects). Relearn the background.
   if(S.occ&&performance.now()-S.occSince>5000){BG=null;S.occ=false;}
   if(S.occ)return null;
+  // a camera movement was seen and is waiting for confirmation: don't measure with a possibly wrong lane outline
+  if(S.pend&&S.pendMv>3)return null;
     // prefer blobs near where the cap should be, measured in metres along the lane (pixels mean very different distances near vs far when the phone is at the pool end)
   const lostS=Math.min(6,S.lastT-T.lastMeas),sm=.6+1.5*lostS,NL=+$('nl').value||1;
   const cand=[];for(const[c,e]of cells){let w=1;if(kf.init&&T.st!=='lost'){const dv=e.sv/e.n-Math.max(-.5,Math.min(S.L+.5,kf.x));w=Math.max(.002,Math.exp(-dv*dv/(2*sm*sm)));
       // stay in my own lane: a same-coloured cap in the next lane sits at a different across-lane position. Swimmers drift within their lane but never jump lanes.
-      const du=T.uReset?0:Math.abs(e.su/e.n-T.u),lw=1/NL;if(du>.6*lw)continue;w*=Math.exp(-du*du/(2*(.3*lw)**2));}
+      const du=Math.abs(e.su/e.n-T.u),lw=1/NL;if(du>.6*lw)continue;w*=Math.exp(-du*du/(2*(.3*lw)**2));}
     else if(kf.init&&NL>1){const du=e.su/e.n-T.u;w*=Math.max(.01,Math.exp(-du*du/(2*(.5/NL)**2)));}
     cand.push([c,e.n*w,e]);}
   cand.sort((a,b)=>b[1]-a[1]);let best=null;
@@ -490,8 +528,6 @@ function track(t,dt,m){
   if(!kf.init){if(!m){T.st='lost';return;}kf.x=m.v;kf.v=0;kf.P=[[.2,0],[0,2]];kf.init=true;T.u=m.u;T.lastMeas=t;}
   kPredict(dt);const lost=t-T.lastMeas;
   if(m&&S.realign){kf.x=m.v;S.realign=false;}
-  // after the camera moved, positions measured while it was misaligned were wrong: take the lane position afresh
-  if(m&&T.uReset){T.u=m.u;T.uReset=false;}
   if(m&&lost<.6&&Math.abs(m.v-kf.x)>4)m=null;
   // re-acquiring after losing the cap (turn, splash): glare and wave glints flicker in place, a swimmer moves.
   // Only accept a new lock once it has been seen 3+ times over >=0.25 s and has travelled along the lane.
@@ -531,7 +567,7 @@ function stopRun(){if(T.inZone&&T.best)finishLen();T.stopped=true;if(S.kind!=='d
 
 // ---------- rendering ----------
 function fmt(s){if(!(s>=0))return'–';const m=Math.floor(s/60),r=s-m*60;return m+':'+(r<10?'0':'')+r.toFixed(1);}
-function sizeCanvas(){const r=cv.getBoundingClientRect(),dpr=Math.min(2,devicePixelRatio||1);cv.width=Math.round(r.width*dpr);cv.height=Math.round(r.height*dpr);}
+function sizeCanvas(){const dpr=Math.min(2,devicePixelRatio||1);cv.width=Math.max(1,Math.round(cv.clientWidth*dpr));cv.height=Math.max(1,Math.round(cv.clientHeight*dpr));}
 const roS=new ResizeObserver(sizeCanvas);roS.observe($('stage'));
 function render(){
   const W=cv.width,H=cv.height;ctx.clearRect(0,0,W,H);if(!S.src)return;
@@ -545,7 +581,8 @@ function render(){
     ctx.font=`600 ${Math.round(13*f)}px "Barlow Condensed",sans-serif`;ctx.textAlign='center';
     for(let v=5;v<L;v+=5){const a=ap(S.Hli,0,v),b=ap(S.Hli,1,v);ctx.strokeStyle='rgba(94,234,212,.7)';ctx.beginPath();ctx.moveTo(ox+a[0]*kx,oy+a[1]*ky);ctx.lineTo(ox+b[0]*kx,oy+b[1]*ky);ctx.stroke();
       ctx.fillStyle='#fff';ctx.strokeStyle='rgba(0,0,0,.6)';ctx.lineWidth=3*f;ctx.strokeText(v+'m',ox+a[0]*kx,oy+a[1]*ky+14*f);ctx.fillText(v+'m',ox+a[0]*kx,oy+a[1]*ky+14*f);ctx.lineWidth=2*f;}}
-  S.corners.forEach(([x,y],i)=>{ctx.fillStyle='#ffd400';ctx.beginPath();ctx.arc(x*W,y*H,7*f,0,7);ctx.fill();ctx.fillStyle='#000';ctx.font=`700 ${Math.round(11*f)}px sans-serif`;ctx.textAlign='center';ctx.fillText(i+1,x*W,y*H+4*f);});
+  if(S.mode==='corners'&&S.corners.length>1){ctx.strokeStyle='#ffd400';ctx.lineWidth=2*f;ctx.beginPath();S.corners.forEach(([x,y],i)=>i?ctx.lineTo(x*W,y*H):ctx.moveTo(x*W,y*H));if(S.corners.length===4)ctx.closePath();ctx.stroke();}
+  S.corners.forEach(([x,y],i)=>{ctx.fillStyle='#ffd400';ctx.beginPath();ctx.arc(x*W,y*H,(S.mode==='corners'?11:7)*f,0,7);ctx.fill();ctx.fillStyle='#000';ctx.font=`700 ${Math.round(11*f)}px sans-serif`;ctx.textAlign='center';ctx.fillText(i+1,x*W,y*H+4*f);});
   if(S.target&&kf.init&&S.Hli&&!S.frozen){const[x,y]=ap(S.Hli,T.u,kf.x),c=T.st==='ok'?'#ffd400':T.st==='pred'?'#fde68a':'#e0322b';
     ctx.strokeStyle=c;ctx.lineWidth=3*f;ctx.setLineDash(T.st==='ok'?[]:[5*f,4*f]);ctx.beginPath();ctx.arc(ox+x*kx,oy+y*ky,14*f,0,7);ctx.stroke();ctx.setLineDash([]);
     const lab=kf.x.toFixed(1)+' m';ctx.font=`600 ${Math.round(16*f)}px "Barlow Condensed",sans-serif`;ctx.fillStyle='#fff';ctx.strokeStyle='rgba(0,0,0,.7)';ctx.lineWidth=4*f;ctx.strokeText(lab,ox+x*kx,oy+y*ky-20*f);ctx.fillText(lab,ox+x*kx,oy+y*ky-20*f);}
@@ -686,8 +723,8 @@ function loop(){
   requestAnimationFrame(loop);if(!S.src)return;
   if(S.src.tick)S.src.tick();
   const now=performance.now();
-  // a passer-by is brief; if the view stays 'blocked' the camera has probably moved, so try to realign anyway
-  if(S.ref&&!S.frozen&&(!S.occ||now-S.occSince>1200)&&$('aa').checked&&now-S.regAt>(S.align.st==='ok'?1500:600)){S.regAt=now;register();}
+  // keep checking the alignment even while the view is changing: that is exactly when the camera may have moved
+  if(S.ref&&!S.frozen&&$('aa').checked&&now-S.regAt>(S.align.st==='ok'?1500:600)){S.regAt=now;register();}
   const t=S.src.time();
   if(S.lastT===null||t!==S.lastT){const dt=S.lastT===null?0:Math.max(0,Math.min(.5,t-S.lastT));S.lastT=t;
     if(S.Hil&&S.target&&!S.frozen){track(t,dt,detect(grab(S.src.el)));}}
