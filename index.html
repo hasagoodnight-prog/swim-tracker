@@ -32,7 +32,7 @@ button:active{transform:translateY(1px)}
 .first{display:grid;grid-template-columns:minmax(0,62fr) minmax(0,38fr);gap:20px;max-width:1280px;margin:auto}
 .stage{position:relative;background:#02121f;border-radius:14px;overflow:hidden;aspect-ratio:16/9;touch-action:manipulation}
 .stage canvas{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair}
-.hint{position:absolute;left:10px;right:10px;top:10px;background:rgba(2,18,31,.8);color:#fff;border-radius:8px;padding:8px 12px;font-size:14px;pointer-events:none}
+.hint{margin-top:8px;background:rgba(2,18,31,.85);color:#fff;border-radius:8px;padding:8px 12px;font-size:14px}
 .hint:empty{display:none}
 .steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) auto;gap:8px;margin-top:10px}
 .steps button{justify-content:center}
@@ -99,7 +99,7 @@ th:first-child,td:first-child{text-align:left}
 <main class="band">
   <section class="first">
     <div>
-      <div class="stage" id="stage"><canvas id="cv"></canvas><div class="hint" id="hint"></div></div>
+      <div class="stage" id="stage"><canvas id="cv"></canvas></div><div class="hint" id="hint"></div>
       <div class="steps">
         <button id="bCap" type="button">① 登錄泳帽</button>
         <button id="bCal" type="button">② 校正泳道</button>
@@ -121,14 +121,17 @@ th:first-child,td:first-child{text-align:left}
       </div>
       <div class="set">
         <label>泳池長度 <select id="pl"><option value="25">25 m</option><option value="50">50 m</option><option value="33.33">33⅓ m</option></select></label>
+        <label>圈起來的水道數 <select id="nl"><option value="1">1 條（只有我這條）</option><option value="2">2 條</option><option value="3">3 條</option><option value="4">4 條</option><option value="5">5 條</option><option value="6">6 條</option></select></label>
         <label>顏色容許度 <input id="tol" type="range" min="8" max="40" value="20"></label>
         <label>轉身區（距牆） <input id="tz" type="range" min="1.5" max="6" step="0.5" value="3"></label>
         <label>自動對位 <input id="aa" type="checkbox" checked></label>
         <label>顯示偵測到的像素 <input id="mk" type="checkbox"></label>
         <label id="dcL">示範泳帽顏色 <select id="dc"><option value="#ffd21a">黃色</option><option value="#1b1d22">黑色</option><option value="#f4f6f8">白色</option><option value="#a9b0b8">銀灰</option></select></label>
+        <label id="dvL">示範機位 <select id="dv"><option value="side">泳池側邊</option><option value="end">泳池端（出發台後方）</option></select></label>
         <label id="dsL">示範播放速度 <select id="ds"><option value="1">1×</option><option value="4">4×</option></select></label>
         <button id="bShake" type="button">模擬架設手機（鏡頭移動）</button>
         <button id="bWalk" type="button">模擬有人經過鏡頭前</button>
+        <button id="bMate" type="button">模擬同水道多一人</button>
       </div>
     </aside>
   </section>
@@ -174,7 +177,7 @@ const pc=document.createElement('canvas'),pctx=pc.getContext('2d',{willReadFrequ
 const mc=document.createElement('canvas'),mctx=mc.getContext('2d');
 const rc=document.createElement('canvas'),rctx=rc.getContext('2d',{willReadFrequently:true});
 const fc=document.createElement('canvas'),fctx=fc.getContext('2d');
-const PW=640,RW=320,KEY='swimTracker.v2';let PH=360,RH=180;
+const RW=320,KEY='swimTracker.v2';let PW=640,PH=360,RH=180;
 const S={view:null,src:null,kind:null,mode:'idle',corners:[],target:null,L:25,Hil:null,Hli:null,idx:null,iu:null,iv:null,lastT:null,mask:null,frozen:false,ref:null,align:{st:'none',n:0,fails:0},regAt:0};
 const T={savedAt:0,date:null,id:null,started:false,stopped:false,t0:0,tNow:0,lens:[],samples:[],heading:25,inZone:false,zoneCnt:0,best:null,still:0,waitPush:true,lenStart:0,startWall:0,lastMeas:-99,u:.5,st:'none',spd:0};
 const kf={x:0,v:0,P:[[9,0],[0,4]],init:false};
@@ -225,18 +228,19 @@ function register(){
   if(!r||r.n<15||r.ratio<.2){S.align.fails++;S.align.st=S.align.fails>=3?'lost':'pred';S.align.n=r?r.n:0;return;}
   S.align={st:'ok',n:r.n,fails:0};
   const nc=S.ref.corners.map(([x,y])=>{const p=ap(r.H,x*RW,y*RH);return[p[0]/RW,p[1]/RH];});
-  let mv=0;for(let i=0;i<4;i++)mv=Math.max(mv,Math.hypot((nc[i][0]-S.corners[i][0])*PW,(nc[i][1]-S.corners[i][1])*PH));
+  let mv=0;for(let i=0;i<4;i++)mv=Math.max(mv,Math.hypot((nc[i][0]-S.corners[i][0])*nW(),(nc[i][1]-S.corners[i][1])*nH()));
   if(mv<=.8){S.pend=null;return;}
-  const pd=S.pend?Math.max(...nc.map((c,i)=>Math.hypot((c[0]-S.pend[i][0])*PW,(c[1]-S.pend[i][1])*PH))):99;
+  const pd=S.pend?Math.max(...nc.map((c,i)=>Math.hypot((c[0]-S.pend[i][0])*nW(),(c[1]-S.pend[i][1])*nH()))):99;
   if(pd>3){S.pend=nc;S.regAt=performance.now()-1200;return;}
   S.pend=null;S.corners=nc;calibrate();if(mv>5){S.realign=true;BG=null;}
 }
 
 // ---------- demo pool ----------
 const demo=(()=>{
-  const W=960,H=540,c=document.createElement('canvas'),wc=document.createElement('canvas'),bg=document.createElement('canvas');
-  [c,wc,bg].forEach(k=>{k.width=W;k.height=H;});const g=wc.getContext('2d'),o=c.getContext('2d'),b=bg.getContext('2d');
-  const L=25,Hp=homog([[0,0],[L,0],[L,4],[0,4]],[[30,480],[930,480],[790,200],[170,200]]);
+  // end view: phone behind the starting block looking down the lanes, rendered at 1920x1080 like a real phone camera
+  const END=$('dv').value==='end',SC=END?2:1,W=960,H=540,c=document.createElement('canvas'),wc=document.createElement('canvas'),bg=document.createElement('canvas');
+  [c,wc].forEach(k=>{k.width=W*SC;k.height=H*SC;});bg.width=W;bg.height=H;const g=wc.getContext('2d'),o=c.getContext('2d'),b=bg.getContext('2d');
+  const L=25,Hp=END?homog([[0,0],[L,0],[L,4],[0,4]],[[180,530],[420,150],[580,150],[980,530]]):homog([[0,0],[L,0],[L,4],[0,4]],[[30,480],[930,480],[790,200],[170,200]]);
   let t=0,walk=null,last=performance.now();const truth=[],cam={tx:0,ty:0,r:0,s:1},goal={tx:0,ty:0,r:0,s:1};
   const me={x:.8,y:1,dir:1,state:'rest',tt:3,vis:true,n:0,col:$('dc').value};
   const others=[{x:5,y:0,dir:1,v:1.0,col:'#d8262b'},{x:18,y:3,dir:-1,v:1.4,col:$('dc').value}];
@@ -258,30 +262,44 @@ const demo=(()=>{
   }
   function poly(pts,fill){g.beginPath();pts.forEach(([x,y],i)=>{const p=ap(Hp,x,y);i?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1]);});g.closePath();g.fillStyle=fill;g.fill();}
   function swimmer(s,vis){
-    const[cx,cy]=ap(Hp,s.x,s.y+.5),q=ap(Hp,s.x+.25,s.y+.5),r=Math.max(3,Math.hypot(q[0]-cx,q[1]-cy)*.75);
+    if(END)return swimmerEnd(s,vis);
+    const[cx,cy]=ap(Hp,s.x,s.y+(s.c??.5)),q=ap(Hp,s.x+.25,s.y+(s.c??.5)),r=Math.max(3,Math.hypot(q[0]-cx,q[1]-cy)*.75);
     if(!vis){g.fillStyle='rgba(20,70,120,.35)';g.beginPath();g.ellipse(cx,cy+2,r*3,r*.9,0,0,7);g.fill();return;}
-    const[bx,by]=ap(Hp,s.x-s.dir,s.y+.5);
+    const[bx,by]=ap(Hp,s.x-s.dir,s.y+(s.c??.5));
     g.fillStyle='rgba(205,150,120,.55)';g.beginPath();g.ellipse((cx+bx)/2,(cy+by)/2+1,Math.abs(cx-bx)/2+r,r*.9,0,0,7);g.fill();
-    g.fillStyle='rgba(255,255,255,.75)';for(let k=0;k<4;k++){const a=t*7+k*1.6;g.beginPath();g.arc(cx-s.dir*r*(1.5+k)+Math.sin(a)*r,cy+Math.cos(a)*r*.6,r*.6,0,7);g.fill();}
+    if(s.state!=='rest'){g.fillStyle='rgba(255,255,255,.75)';for(let k=0;k<4;k++){const a=t*7+k*1.6;g.beginPath();g.arc(cx-s.dir*r*(1.5+k)+Math.sin(a)*r,cy+Math.cos(a)*r*.6,r*.6,0,7);g.fill();}}
+    g.fillStyle=s.col;g.beginPath();g.arc(cx,cy,r,0,7);g.fill();
+  }
+  function swimmerEnd(s,vis){
+    const sc0=s.c??.5,[cx,cy]=ap(Hp,s.x,s.y+sc0),q=ap(Hp,s.x,s.y+sc0+.1),r=Math.max(1.5,Math.hypot(q[0]-cx,q[1]-cy));
+    const[bx,by]=ap(Hp,Math.max(-.3,Math.min(L+.3,s.x-s.dir*1.6)),s.y+sc0),len=Math.hypot(bx-cx,by-cy)||1,ux=(bx-cx)/len,uy=(by-cy)/len;
+    if(!vis){g.fillStyle='rgba(20,70,120,.35)';g.beginPath();g.ellipse(cx,cy,r*3,r*1.5,0,0,7);g.fill();return;}
+    g.strokeStyle='rgba(205,150,120,.55)';g.lineCap='round';g.lineWidth=r*1.9;g.beginPath();g.moveTo(cx,cy);g.lineTo(bx,by);g.stroke();
+    if(s.state!=='rest'){g.fillStyle='rgba(255,255,255,.75)';for(let k=0;k<4;k++){const a=t*7+k*1.6,d=r*(1.5+k)*(len/(r*6)>1?1:.6);g.beginPath();g.arc(cx+ux*d+Math.sin(a)*r,cy+uy*d+Math.cos(a)*r*.6,r*.7,0,7);g.fill();}}
     g.fillStyle=s.col;g.beginPath();g.arc(cx,cy,r,0,7);g.fill();
   }
   function render(){
-    g.drawImage(bg,0,0);const gr=g.createLinearGradient(0,200,0,480);gr.addColorStop(0,'#3d97c9');gr.addColorStop(1,'#1d6fae');poly([[0,0],[L,0],[L,4],[0,4]],gr);
+    g.setTransform(SC,0,0,SC,0,0);g.drawImage(bg,0,0);const gr=g.createLinearGradient(0,200,0,480);gr.addColorStop(0,'#3d97c9');gr.addColorStop(1,'#1d6fae');poly([[0,0],[L,0],[L,4],[0,4]],gr);
     for(let y=0;y<4;y++){g.strokeStyle='#0d3f73';g.lineWidth=2;const a=ap(Hp,2,y+.5),e=ap(Hp,L-2,y+.5);g.beginPath();g.moveTo(a[0],a[1]);g.lineTo(e[0],e[1]);g.stroke();}
     for(const[x,y,p]of sp){const[px,py]=ap(Hp,x,y);g.fillStyle='rgba(235,248,255,.55)';g.beginPath();g.ellipse(px+Math.sin(t*1.3+p)*3,py,4+2*Math.sin(t+p),1.2,0,0,7);g.fill();}
     for(let y=0;y<=4;y++)for(let x=0;x<L;x+=.5){const a=ap(Hp,x,y),e=ap(Hp,x+.5,y);g.strokeStyle=(x<5||x>=L-5)?(x*2%2?'#fff':'#d8262b'):(x*2%2?'#fff':'#1d4ed8');g.lineWidth=3;g.beginPath();g.moveTo(a[0],a[1]);g.lineTo(e[0],e[1]);g.stroke();}
+    // glare: window reflections shimmering on the far half of the water
+    if(END)for(let i=0;i<14;i++){const gx=12+i*.9+Math.sin(i*2.3)*1.5,gy=.3+((i*1.7)%3.4),a=.25+.35*Math.max(0,Math.sin(t*3+i*1.9)),p=ap(Hp,gx,gy),q2=ap(Hp,gx,gy+.35);
+      g.fillStyle=`rgba(255,255,250,${a.toFixed(2)})`;g.beginPath();g.ellipse(p[0],p[1],Math.max(2,Math.abs(q2[0]-p[0])),Math.max(1,Math.abs(q2[0]-p[0])*.25),0,0,7);g.fill();}
     for(const s of others)swimmer(s,true);swimmer(me,me.vis);
     for(const k in cam)cam[k]+=(goal[k]-cam[k])*.08;
-    o.setTransform(1,0,0,1,0,0);o.fillStyle='#02121f';o.fillRect(0,0,W,H);
-    o.translate(W/2+cam.tx,H/2+cam.ty);o.rotate(cam.r);o.scale(cam.s,cam.s);o.translate(-W/2,-H/2);o.drawImage(wc,0,0);o.setTransform(1,0,0,1,0,0);
+    o.setTransform(SC,0,0,SC,0,0);o.fillStyle='#02121f';o.fillRect(0,0,W,H);
+    o.translate(W/2+cam.tx,H/2+cam.ty);o.rotate(cam.r);o.scale(cam.s,cam.s);o.translate(-W/2,-H/2);o.drawImage(wc,0,0,W,H);o.setTransform(SC,0,0,SC,0,0);
     if(walk!==null){const x=-260+(t-walk)*520;if(x>W+260)walk=null;else{const bob=Math.sin((t-walk)*9)*8;
       o.fillStyle='#1f2329';o.beginPath();o.roundRect(x-110,150+bob,220,420,60);o.fill();o.fillStyle='#2b3038';o.beginPath();o.roundRect(x+60,200+bob,60,260,30);o.fill();
       o.fillStyle='#c99a7a';o.beginPath();o.arc(x,95+bob,70,0,7);o.fill();o.fillStyle='#1b1d22';o.beginPath();o.arc(x,70+bob,66,Math.PI,0);o.fill();}}
   }
-  return{w:W,h:H,el:c,truth,L,
+  return{w:W*SC,h:H*SC,el:c,truth,L,
     corners:[ap(Hp,0,1),ap(Hp,0,2),ap(Hp,L,2),ap(Hp,L,1)].map(([x,y])=>[x/W,y/H]),
     capAt:()=>{const p=ap(Hp,me.x,me.y+.5);return[p[0]/W,p[1]/H];},
     walker(){walk=t;},
+    adj(){others[1].y=2;others[1].x=me.x;others[1].dir=me.dir;others[1].v=1.32;},cornersFor:(a,b)=>[ap(Hp,0,a),ap(Hp,0,b),ap(Hp,L,b),ap(Hp,L,a)].map(([x,y])=>[x/W,y/H]),
+    mate(col){if(!others.some(o=>o.mate))others.push({x:20,y:1,c:.72,dir:-1,v:1.1,col:col||'#d8262b',mate:true});me.c=.3;},
     shake(){goal.tx=(rnd()-.5)*110;goal.ty=(rnd()-.5)*60;goal.r=(rnd()-.5)*.1;goal.s=.9+rnd()*.2;},
     time:()=>t,mx:()=>me.x,
     tick(){const n=performance.now();const dt=Math.min(.1,(n-last)/1000)*(+$('ds').value);last=n;const k=Math.ceil(dt/.02);
@@ -291,14 +309,14 @@ const demo=(()=>{
 // ---------- sources ----------
 function setSource(src,kind){
   if(S.src&&S.src.stop)S.src.stop();
-  S.src=src;S.kind=kind;PH=Math.round(PW*src.h/src.w);RH=Math.round(RW*src.h/src.w);pc.width=mc.width=PW;pc.height=mc.height=PH;
+  S.src=src;S.kind=kind;RH=Math.round(RW*src.h/src.w);setSpace(fullQ());
   $('stage').style.aspectRatio=src.w+'/'+src.h;
   $('sCam').classList.toggle('on',kind==='cam');$('sDemo').classList.toggle('on',kind==='demo');
-  for(const id of['dsL','dcL','bShake','bWalk','thErr'])$(id).style.display=kind==='demo'?'':'none';
+  for(const id of['dsL','dcL','dvL','bShake','bWalk','bMate','thErr'])$(id).style.display=kind==='demo'?'':'none';
   BG=null;Object.assign(S,{occ:false,pend:null,touch:null,capMark:null,corners:[],Hil:null,Hli:null,lastT:null,frozen:false,ref:null,mode:'idle',align:{st:'none',n:0,fails:0}});kf.init=false;resetRun();sizeCanvas();
   if(kind==='demo'){$('pl').value='25';S.L=25;src.tick();S.corners=src.corners.slice();calibrate();setRef(src.el,S.corners);S.align.st='ok';
     S.target=null;const[x,y]=src.capAt();sampleCap(x,y);startRun();hint('示範：已登錄泳帽、已校正。右側可換泳帽顏色、模擬架設手機或有人經過鏡頭前。');}
-  else{const sv=store.get();S.target=sv.cap2||null;if(sv.L){$('pl').value=String(sv.L);S.L=+sv.L;}
+  else{const sv=store.get();S.target=sv.cap2||null;if(sv.L){$('pl').value=String(sv.L);S.L=+sv.L;}if(sv.NL)$('nl').value=String(sv.NL);
     if(sv.ref&&Math.abs(sv.ref.aspect-src.w/src.h)<.02){const im=new Image();im.onload=()=>{if(S.src!==src)return;RH=Math.round(RW*src.h/src.w);setRef(im,sv.ref.corners);S.corners=sv.ref.corners.map(c=>c.slice());calibrate();S.align.st='pred';S.regAt=0;hint('已載入上次的泳道校正，正在對位目前畫面…');};im.src=sv.ref.jpg;}
     else hint(S.target?'已記住你的泳帽顏色。接著按「② 校正泳道」。':'先按「① 登錄泳帽」：把泳帽拿到鏡頭前，點一下它。');}
   syncSteps();
@@ -306,7 +324,7 @@ function setSource(src,kind){
 function videoSource(video,kind,stop){return{el:video,w:video.videoWidth,h:video.videoHeight,stop,time:()=>kind==='cam'?performance.now()/1000:video.currentTime};}
 $('sDemo').onclick=()=>setSource(demo(),'demo');
 $('sCam').onclick=async()=>{
-  try{const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1280},height:{ideal:720}},audio:false});
+  try{const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1920},height:{ideal:1080}},audio:false});
     const v=document.createElement('video');v.playsInline=true;v.muted=true;v.srcObject=s;await v.play();
     let lock=null;try{lock=await navigator.wakeLock?.request('screen');}catch(e){}
     setSource(videoSource(v,'cam',()=>{s.getTracks().forEach(t=>t.stop());lock?.release?.();}),'cam');
@@ -314,44 +332,59 @@ $('sCam').onclick=async()=>{
 };
 $('sFile').onchange=e=>{const f=e.target.files[0];if(!f)return;const v=document.createElement('video');v.playsInline=true;v.muted=true;v.src=URL.createObjectURL(f);
   v.onloadedmetadata=()=>{setSource(videoSource(v,'file',()=>{v.pause();URL.revokeObjectURL(v.src);}),'file');v.play().catch(()=>{});};e.target.value='';};
-$('dc').onchange=()=>setSource(demo(),'demo');
+$('dc').onchange=$('dv').onchange=()=>setSource(demo(),'demo');
 $('bWalk').onclick=()=>{if(S.kind==='demo')S.src.walker();};
+$('bMate').onclick=()=>{if(S.kind==='demo')S.src.mate();};
 $('bShake').onclick=()=>{if(S.kind==='demo')S.src.shake();};
 
 // ---------- cap & lane calibration ----------
 function hint(s){$('hint').textContent=s;}
 function calibrate(){
-  const p=S.corners.map(([x,y])=>[x*PW,y*PH]),L=S.L,lane=[[0,0],[1,0],[1,L],[0,L]];
+  if(!S.Q||S.Q.full||!S.corners.every(c=>inQ(S.Q,c,.005)))setSpace(laneQ(S.corners));
+  const p=S.corners.map(([x,y])=>toQ(S.Q,x,y)),L=S.L,lane=[[0,0],[1,0],[1,L],[0,L]];
   S.Hil=homog(p,lane);S.Hli=homog(lane,p);const idx=[],iu=[],iv=[];
   for(let y=0;y<PH;y++)for(let x=0;x<PW;x++){const[u,v]=ap(S.Hil,x+.5,y+.5);if(u>=.06&&u<=.94&&v>=-.5&&v<=L+.5){idx.push(y*PW+x);iu.push(u);iv.push(v);}}
   S.idx=Int32Array.from(idx);S.iu=Float32Array.from(iu);S.iv=Float32Array.from(iv);
 }
 function frameEl(){return S.frozen?fc:S.src.el;}
+// ---------- processing space: the lane is cut out of the frame and analysed at (up to) native resolution ----------
+function fullQ(){return{x:0,y:0,w:1,h:1,W:640,H:Math.round(640*S.src.h/S.src.w),rr:1,full:true};}
+function laneQ(cs){const m=.04,xs=cs.map(c=>c[0]),ys=cs.map(c=>c[1]);
+  const x=Math.max(0,Math.min(...xs)-m),y=Math.max(0,Math.min(...ys)-m),w=Math.min(1,Math.max(...xs)+m)-x,h=Math.min(1,Math.max(...ys)+m)-y;
+  const sw=w*S.src.w,sh=h*S.src.h,k=Math.min(1,Math.sqrt(420000/(sw*sh))),W=Math.max(32,Math.round(sw*k)),H=Math.max(32,Math.round(sh*k));
+  return{x,y,w,h,W,H,rr:Math.max(1,(W/w)/640)};}
+function setSpace(Q){S.Q=Q;PW=Q.W;PH=Q.H;pc.width=mc.width=PW;pc.height=mc.height=PH;BG=null;}
+function grab(el,Q,c,cx){Q=Q||S.Q;c=c||pc;cx=cx||pctx;cx.drawImage(el,Q.x*S.src.w,Q.y*S.src.h,Q.w*S.src.w,Q.h*S.src.h,0,0,c.width,c.height);return cx.getImageData(0,0,c.width,c.height).data;}
+const toQ=(Q,nx,ny)=>[(nx-Q.x)/Q.w*Q.W,(ny-Q.y)/Q.h*Q.H];
+const inQ=(Q,c,e)=>c[0]>Q.x+e&&c[0]<Q.x+Q.w-e&&c[1]>Q.y+e&&c[1]<Q.y+Q.h-e;
+const nW=()=>640,nH=()=>640*S.src.h/S.src.w;
+const sc=document.createElement('canvas'),scx=sc.getContext('2d',{willReadFrequently:true});
 // ---------- cap appearance: luminance + chroma, so black / white / grey caps work too ----------
 const ycc=(r,g,b)=>[.299*r+.587*g+.114*b,128-.1687*r-.3313*g+.5*b,128+.5*r-.4187*g-.0813*b];
 function ccRGB(t){const cb=t.cb-128,cr=t.cr-128,c=v=>Math.max(0,Math.min(255,Math.round(v)));return`rgb(${c(t.y+1.402*cr)},${c(t.y-.344*cb-.714*cr)},${c(t.y+1.772*cb)})`;}
 function capDist(t,Y,Cb,Cr,k){const a=(Y-t.y)/(t.sy*k),b=(Cb-t.cb)/(t.sc*k),c=(Cr-t.cr)/(t.sc*k);return a*a+b*b+c*c;}
-let BG=null;
-function bgInit(d){BG=new Float32Array(PW*PH*3);for(let p=0;p<PW*PH;p++){const i=p*4,c=ycc(d[i],d[i+1],d[i+2]);BG[p*3]=c[0];BG[p*3+1]=c[1];BG[p*3+2]=c[2];}}
+let BG=null,FQ=null;const NLn=()=>+$('nl').value||1;
+function bgInit(d){FQ=new Float32Array(PW*PH);BG=new Float32Array(PW*PH*3);for(let p=0;p<PW*PH;p++){const i=p*4,c=ycc(d[i],d[i+1],d[i+2]);BG[p*3]=c[0];BG[p*3+1]=c[1];BG[p*3+2]=c[2];}}
 function sampleCap(nx,ny){
-  pctx.drawImage(frameEl(),0,0,PW,PH);const d=pctx.getImageData(0,0,PW,PH).data,px=Math.round(nx*PW),py=Math.round(ny*PH);
-  const inb=(x,y)=>x>=0&&y>=0&&x<PW&&y<PH,at=(x,y)=>{const i=(y*PW+x)*4;return ycc(d[i],d[i+1],d[i+2]);};
-  const ring=[];for(let a=0;a<96;a++){const r=22+(a%3)*6,x=Math.round(px+Math.cos(a*.26)*r),y=Math.round(py+Math.sin(a*.26)*r);if(inb(x,y))ring.push(at(x,y));}
+  const Q=S.Q&&!S.Q.full&&S.Hil&&inQ(S.Q,[nx,ny],0)?S.Q:fullQ(),QW=Q.W,QH=Q.H,rr=Q.rr,same=Q===S.Q;sc.width=QW;sc.height=QH;
+  const d=grab(frameEl(),Q,sc,scx),tp=toQ(Q,nx,ny),px=Math.round(tp[0]),py=Math.round(tp[1]);
+  const inb=(x,y)=>x>=0&&y>=0&&x<QW&&y<QH,at=(x,y)=>{const i=(y*QW+x)*4;return ycc(d[i],d[i+1],d[i+2]);};
+  const ring=[];for(let a=0;a<96;a++){const r=(22+(a%3)*6)*rr,x=Math.round(px+Math.cos(a*.26)*r),y=Math.round(py+Math.sin(a*.26)*r);if(inb(x,y))ring.push(at(x,y));}
   const med=j=>{const v=ring.map(c=>c[j]).sort((a,b)=>a-b);return v.length?v[v.length>>1]:128;},sur=[med(0),med(1),med(2)];
   const dif=c=>Math.abs(c[0]-sur[0])+2*(Math.abs(c[1]-sur[1])+Math.abs(c[2]-sur[2]));
-  let sx=px,sy=py,sd=-1;if(dif(at(px,py))<25)for(let y=py-10;y<=py+10;y++)for(let x=px-10;x<=px+10;x++){if(!inb(x,y)||(x-px)**2+(y-py)**2>100)continue;const v=dif(at(x,y))*Math.exp(-((x-px)**2+(y-py)**2)/50);if(v>sd){sd=v;sx=x;sy=y;}}
+  let sx=px,sy=py,sd=-1;const R0=Math.round(10*rr);if(dif(at(px,py))<25)for(let y=py-R0;y<=py+R0;y++)for(let x=px-R0;x<=px+R0;x++){if(!inb(x,y)||(x-px)**2+(y-py)**2>R0*R0)continue;const v=dif(at(x,y))*Math.exp(-((x-px)**2+(y-py)**2)/(50*rr*rr));if(v>sd){sd=v;sx=x;sy=y;}}
   sd=dif(at(sx,sy));if(sd<25){hint('點的位置跟周圍分不出來。按住畫面會出現放大鏡，對準泳帽正中央再放開；或把泳帽拿近鏡頭。');return false;}
-  const seen=new Uint8Array(PW*PH),q=[[sx,sy]],reg=[];let m=at(sx,sy),qi=0;const s0=m;seen[sy*PW+sx]=1;
-  while(qi<q.length&&reg.length<4000){const[x,y]=q[qi++],c=at(x,y);reg.push([x,y,c]);const n=reg.length;m=[m[0]+(c[0]-m[0])/n,m[1]+(c[1]-m[1])/n,m[2]+(c[2]-m[2])/n];
-    for(const[dx,dy]of[[1,0],[-1,0],[0,1],[0,-1]]){const X=x+dx,Y=y+dy;if(!inb(X,Y)||seen[Y*PW+X]||(X-sx)**2+(Y-sy)**2>3600)continue;seen[Y*PW+X]=1;const e=at(X,Y);if(Math.abs(e[0]-s0[0])<26&&Math.abs(e[1]-s0[1])<10&&Math.abs(e[2]-s0[2])<10&&Math.abs(e[0]-m[0])<26)q.push([X,Y]);}}
-  if(reg.length<4){hint('沒抓到完整的泳帽，請對準泳帽正中央再試一次。');return false;}
+  const seen=new Uint8Array(QW*QH),q=[[sx,sy]],reg=[];let m=at(sx,sy),qi=0;const s0=m;seen[sy*QW+sx]=1;
+  while(qi<q.length&&reg.length<4000*rr*rr){const[x,y]=q[qi++],c=at(x,y);reg.push([x,y,c]);const n=reg.length;m=[m[0]+(c[0]-m[0])/n,m[1]+(c[1]-m[1])/n,m[2]+(c[2]-m[2])/n];
+    for(const[dx,dy]of[[1,0],[-1,0],[0,1],[0,-1]]){const X=x+dx,Y=y+dy;if(!inb(X,Y)||seen[Y*QW+X]||(X-sx)**2+(Y-sy)**2>3600*rr*rr)continue;seen[Y*QW+X]=1;const e=at(X,Y);if(Math.abs(e[0]-s0[0])<26&&Math.abs(e[1]-s0[1])<10&&Math.abs(e[2]-s0[2])<10&&Math.abs(e[0]-m[0])<26)q.push([X,Y]);}}
+  if(reg.length<4*rr){hint('沒抓到完整的泳帽，請對準泳帽正中央再試一次。');return false;}
   const sdv=j=>Math.sqrt(reg.reduce((a,r)=>a+(r[2][j]-m[j])**2,0)/reg.length);
   const t={y:m[0],cb:m[1],cr:m[2],sy:Math.max(14,sdv(0)*1.5),sc:Math.max(6,Math.max(sdv(1),sdv(2))*1.5)};let warn='';
-  if(S.idx){let hit=0,tot=0;for(let k=0;k<S.idx.length;k+=3){const p=S.idx[k],x=p%PW,y=(p-x)/PW;if((x-sx)**2+(y-sy)**2<900)continue;tot++;const i=p*4,c=ycc(d[i],d[i+1],d[i+2]);if(capDist(t,c[0],c[1],c[2],1)<9)hit++;}
+  if(same&&S.idx){let hit=0,tot=0;for(let k=0;k<S.idx.length;k+=3){const p=S.idx[k],x=p%PW,y=(p-x)/PW;if((x-sx)**2+(y-sy)**2<900*rr*rr)continue;tot++;const i=p*4,c=ycc(d[i],d[i+1],d[i+2]);if(capDist(t,c[0],c[1],c[2],1)<9)hit++;}
     const f=hit/Math.max(1,tot);if(f>.03)warn=`水道裡約 ${(f*100).toFixed(0)}% 的地方跟這頂泳帽很像。只有會動的東西才會被追蹤，通常還能用；若常跟丟，換一頂顏色更跳的泳帽最有效。`;}
   else if(Math.hypot(t.cb-sur[1],t.cr-sur[2])<8&&Math.abs(t.y-sur[0])<40)warn='這頂泳帽跟背景很像，建議架好手機後在水道裡再登錄一次確認。';
-  S.target=t;S.capMark={pts:reg.map(r=>[r[0],r[1]]),until:performance.now()+3000};if(S.kind!=='demo')store.set({cap2:t});
-  kf.init=false;if(S.Hil){const[u,v]=ap(S.Hil,sx,sy);if(u>=0&&u<=1&&v>=0&&v<=S.L){T.u=u;kf.x=v;kf.v=0;kf.P=[[1,0],[0,4]];kf.init=true;T.lastMeas=S.lastT??0;}}
+  S.target=t;S.capMark={pts:reg.map(r=>[Q.x+r[0]/QW*Q.w,Q.y+r[1]/QH*Q.h]),px:Q.w/QW,py:Q.h/QH,until:performance.now()+3000};if(S.kind!=='demo')store.set({cap2:t});
+  kf.init=false;if(same){const[u,v]=ap(S.Hil,sx,sy);if(u>=0&&u<=1&&v>=0&&v<=S.L){T.u=u;kf.x=v;kf.v=0;kf.P=[[1,0],[0,4]];kf.init=true;T.lastMeas=S.lastT??0;}}
   S.mode='idle';hint((warn?warn+' ':'')+'泳帽已登錄，黃色區域是抓到的範圍。'+(S.Hil?'按「③ 準備出發」後下水。':'接著按「② 校正泳道」。'));syncSteps();return true;
 }
 function commit(nx,ny){
@@ -373,6 +406,7 @@ $('bCal').onclick=()=>{if(!S.src)return;if(!S.frozen)S.prev={corners:S.corners.s
   hint('畫面已凍結，手晃也沒關係。按住會出現放大鏡，放開才算數。依序點：起點牆近側 → 起點牆遠側 → 終點牆遠側 → 終點牆近側');syncSteps();};
 $('bGo').onclick=()=>{if(!S.target||!S.Hil){hint('請先完成 ① 登錄泳帽 和 ② 校正泳道。');return;}T.started&&!T.stopped?stopRun():(resetRun(),startRun());};
 $('bReset').onclick=()=>{resetRun();};
+$('nl').onchange=()=>{if(S.kind!=='demo')store.set({NL:+$('nl').value});};
 $('pl').onchange=()=>{S.L=+$('pl').value;if(S.corners.length===4)calibrate();if(S.kind!=='demo')store.set({L:S.L});resetRun();};
 function syncSteps(){
   cv.style.touchAction=S.mode==='cap'||S.mode==='corners'?'none':'';
@@ -383,36 +417,64 @@ function syncSteps(){
 
 // ---------- detection ----------
 function detect(d){
-  const tg=S.target,k=+$('tol').value/20,CS=6,CW=Math.ceil(PW/CS),cells=new Map(),md=$('mk').checked?mctx.createImageData(PW,PH):null;
+  const tg=S.target,k=+$('tol').value/20,rr=S.Q.rr,CS=Math.max(4,Math.min(14,Math.round(6*rr))),CW=Math.ceil(PW/CS),cells=new Map(),md=$('mk').checked?mctx.createImageData(PW,PH):null;
   if(!BG)bgInit(d);
-  const pred=kf.init?ap(S.Hli,T.u,kf.x):null,sig=40+80*Math.min(3,S.lastT-T.lastMeas),guard=pred&&T.st!=='lost'?pred:null;
-  let fgN=0;const upd=!S.occ;
+  const pred=kf.init?ap(S.Hli,T.u,kf.x):null,sig=(40+80*Math.min(3,S.lastT-T.lastMeas))*rr,stillLong=T.stillSince&&S.lastT-T.stillSince>3,guard=pred&&T.st!=='lost'&&!stillLong?pred:null,ghost=stillLong&&pred?pred:null;
+  let fgN=0,fgT=0;const upd=!S.occ,gv=guard?kf.x:null;
   for(let q=0;q<S.idx.length;q++){const p=S.idx[q],i=p*4,r=d[i],g=d[i+1],b=d[i+2],b3=p*3;
     const Y=.299*r+.587*g+.114*b,Cb=128-.1687*r-.3313*g+.5*b,Cr=128+.5*r-.4187*g-.0813*b,x=p%PW,y=(p-x)/PW;
     const fg=Math.abs(Y-BG[b3])+Math.abs(Cb-BG[b3+1])+Math.abs(Cr-BG[b3+2])>26;
-    if(fg)fgN++;
-    if(upd&&(!guard||(x-guard[0])**2+(y-guard[1])**2>500)){BG[b3]+=(Y-BG[b3])*.03;BG[b3+1]+=(Cb-BG[b3+1])*.03;BG[b3+2]+=(Cr-BG[b3+2])*.03;}
-    if(!fg||capDist(tg,Y,Cb,Cr,k)>9)continue;
-    const c=((y/CS)|0)*CW+((x/CS)|0);let e=cells.get(c);if(!e){e={n:0,sx:0,sy:0,su:0,sv:0,Y:0,Cb:0,Cr:0};cells.set(c,e);}
-    e.n++;e.sx+=x;e.sy+=y;e.su+=S.iu[q];e.sv+=S.iv[q];e.Y+=Y;e.Cb+=Cb;e.Cr+=Cr;
+    // the swimmer's own body/splash (within ~2 m of the cap along the lane) is not counted as someone blocking the view; it can fill much of the frame when the phone is at the pool end
+    const near=gv!==null&&Math.abs(S.iv[q]-gv)<2;if(!near){fgT++;if(fg)fgN++;}
+    if(upd&&(!guard||(x-guard[0])**2+(y-guard[1])**2>500*rr*rr)){
+      // something that sits still where we think the cap is for >3 s is absorbed into the background faster (ghosts left by the start position, a resting swimmer)
+      const al=ghost&&(x-ghost[0])**2+(y-ghost[1])**2<900*rr*rr?.1:.03;BG[b3]+=(Y-BG[b3])*al;BG[b3+1]+=(Cb-BG[b3+1])*al;BG[b3+2]+=(Cr-BG[b3+2])*al;}
+    // glare / glints flicker in the same spot again and again; a cap only passes through. Ignore spots that keep looking like the cap
+    // (not near the walls, where the swimmer rests).
+    const hit=fg&&capDist(tg,Y,Cb,Cr,k)<=9;FQ[p]+=((hit?1:0)-FQ[p])*.01;
+    if(!hit)continue;
+    if(FQ[p]>.25&&S.iv[q]>1.5&&S.iv[q]<S.L-1.5){if(md){md.data[i]=80;md.data[i+1]=200;md.data[i+2]=255;md.data[i+3]=160;}continue;}
+    const c=((y/CS)|0)*CW+((x/CS)|0);let e=cells.get(c);if(!e){e={n:0,sx:0,sy:0,su:0,sv:0,Y:0,Cb:0,Cr:0,vx:-1e9,vn:1e9,ax:0,ay:0,bx:0,by:0,ux:-1e9,un:1e9};cells.set(c,e);}
+    e.n++;e.sx+=x;e.sy+=y;e.su+=S.iu[q];e.sv+=S.iv[q];if(S.iu[q]>e.ux)e.ux=S.iu[q];if(S.iu[q]<e.un)e.un=S.iu[q];if(S.iv[q]>e.vx){e.vx=S.iv[q];e.ax=x;e.ay=y;}if(S.iv[q]<e.vn){e.vn=S.iv[q];e.bx=x;e.by=y;}e.Y+=Y;e.Cb+=Cb;e.Cr+=Cr;
     if(md){md.data[i]=255;md.data[i+2]=200;md.data[i+3]=220;}
   }
   if(md)mctx.putImageData(md,0,0);S.mask=md?mc:null;
   // someone walking past the camera: a large part of the lane changes at once
-  S.occ=fgN>S.idx.length*.2;if(S.occ)return null;
-  const cand=[];for(const[c,e]of cells){let w=1;if(pred){const dx=e.sx/e.n-pred[0],dy=e.sy/e.n-pred[1];w=Math.max(.04,Math.exp(-(dx*dx+dy*dy)/(2*sig*sig)));}cand.push([c,e.n*w,e]);}
+  S.occ=fgN>Math.max(fgT,S.idx.length*.3)*.2;if(S.occ)return null;
+    // prefer blobs near where the cap should be, measured in metres along the lane (pixels mean very different distances near vs far when the phone is at the pool end)
+  const lostS=Math.min(6,S.lastT-T.lastMeas),sm=.6+1.5*lostS,NL=+$('nl').value||1;
+  const cand=[];for(const[c,e]of cells){let w=1;if(kf.init&&T.st!=='lost'){const dv=e.sv/e.n-Math.max(-.5,Math.min(S.L+.5,kf.x));w=Math.max(.002,Math.exp(-dv*dv/(2*sm*sm)));
+      // stay in my own lane: a same-coloured cap in the next lane sits at a different across-lane position. Swimmers drift within their lane but never jump lanes.
+      const du=Math.abs(e.su/e.n-T.u),lw=1/NL;if(du>.6*lw)continue;w*=Math.exp(-du*du/(2*(.3*lw)**2));}
+    else if(kf.init&&NL>1){const du=e.su/e.n-T.u;w*=Math.max(.01,Math.exp(-du*du/(2*(.5/NL)**2)));}
+    cand.push([c,e.n*w,e]);}
   cand.sort((a,b)=>b[1]-a[1]);let best=null;
   for(const[c,,e]of cand.slice(0,6)){
     // a cap is small: reject blobs far bigger than a cap at that distance (a passer-by, a towel, a body)
-    const v=e.sv/e.n,uu=e.su/e.n,a=ap(S.Hli,uu,v),b2=ap(S.Hli,uu,Math.min(S.L,v+1)),ppm=Math.hypot(a[0]-b2[0],a[1]-b2[1])||1,cx=c%CW,cy=(c-cx)/CW;let big=0;
+    const v=e.sv/e.n,uu=e.su/e.n,a=ap(S.Hli,uu,v),b2=ap(S.Hli,uu,Math.min(S.L,v+1)),b3=ap(S.Hli,Math.min(1,uu+.2),v),ppm=Math.sqrt(Math.max(1,Math.hypot(a[0]-b2[0],a[1]-b2[1]))*Math.max(1,Math.hypot(a[0]-b3[0],a[1]-b3[1])/(.2*2.5*NLn()))),cx=c%CW,cy=(c-cx)/CW;let big=0;
     for(let j=-2;j<=2;j++)for(let i=-2;i<=2;i++){if(cx+i<0||cx+i>=CW)continue;const f=cells.get((cy+j)*CW+cx+i);if(f)big+=f.n;}
-    if(big<=.3*ppm*ppm+40){best=c;break;}}
+    if(big>1.2*ppm*ppm+40*rr*rr)continue;
+    best=c;
+    // bigger than a cap: a white/silver cap merges with its own splash, which trails behind. Take the leading end in the swim direction.
+    if(big>.3*ppm*ppm+40*rr*rr&&Math.abs(kf.v)>.3&&T.st!=='lost'){const sg=Math.sign(kf.v);let fv=-1e9;
+      for(let j=-2;j<=2;j++)for(let i=-2;i<=2;i++){if(cx+i<0||cx+i>=CW)continue;const cc=(cy+j)*CW+cx+i,f=cells.get(cc);if(!f||f.n<Math.max(3,CS*CS*.25))continue;const fv2=sg*f.sv/f.n;if(fv2>fv){fv=fv2;best=cc;}}}
+    break;}
   if(best===null)return null;
   const bx=best%CW,by=(best-bx)/CW;let n=0,su=0,sv=0,sY=0,sB=0,sR=0;
   for(let j=-1;j<=1;j++)for(let i=-1;i<=1;i++){if(bx+i<0||bx+i>=CW)continue;const e=cells.get((by+j)*CW+bx+i);if(e){n+=e.n;su+=e.su;sv+=e.sv;sY+=e.Y;sB+=e.Cb;sR+=e.Cr;}}
   if(n<3)return null;
-  if(n>=6&&T.st==='ok'){tg.y+=(sY/n-tg.y)*.01;tg.cb+=(sB/n-tg.cb)*.01;tg.cr+=(sR/n-tg.cr)*.01;}
-  return{u:su/n,v:Math.min(S.L,Math.max(0,sv/n)),n};
+  // while swimming, splash and wake trail behind the cap. If what we see is much longer along the lane than one cap,
+  // take the front end and step back one cap radius in the image (works at any camera angle, incl. from the pool end)
+  let mv=sv/n;if(Math.abs(kf.v)>.3&&T.st!=='lost'){const sg=Math.sign(kf.v);let F=null,B=null,fv=-1e9,bv=1e9,ux=-1e9,un=1e9;
+    for(let j=-1;j<=1;j++)for(let i=-1;i<=1;i++){if(bx+i<0||bx+i>=CW)continue;const e=cells.get((by+j)*CW+bx+i);if(!e||e.n<Math.max(3,CS*CS*.15))continue;
+      ux=Math.max(ux,e.ux);un=Math.min(un,e.un);const f=sg>0?[e.vx,e.ax,e.ay]:[-e.vn,e.bx,e.by],b=sg>0?[e.vn,e.bx,e.by]:[-e.vx,e.ax,e.ay];if(f[0]>fv){fv=f[0];F=f;}if(b[0]<bv){bv=b[0];B=b;}}
+    if(F){const u0=su/n,v0=sv/n,p0=ap(S.Hli,u0,v0),p1=ap(S.Hli,u0,v0+sg*.5),pu=ap(S.Hli,Math.min(1,u0+.1),v0);
+      let dx=p1[0]-p0[0],dy=p1[1]-p0[1];const dl=Math.hypot(dx,dy)||1;dx/=dl;dy/=dl;
+      // cap size learned from its width across the lane (a trailing splash makes it longer, not wider)
+      if(ux>un){const hw=(ux-un)/2;T.capU=T.capU?T.capU+(hw-T.capU)*(hw<T.capU?.2:.01):hw;}
+      const rp=Math.max(1.5,(T.capU||.04)*Math.hypot(pu[0]-p0[0],pu[1]-p0[1])/.1),ext=(F[1]-B[1])*dx+(F[2]-B[2])*dy;
+      if(ext>3*rp){const c=ap(S.Hil,F[1]-dx*rp,F[2]-dy*rp);mv=c[1];}}}
+  return{u:su/n,v:Math.min(S.L,Math.max(0,mv)),n};
 }
 
 // ---------- tracking: 1-D Kalman along the lane, auto start on push-off ----------
@@ -426,8 +488,14 @@ function track(t,dt,m){
   kPredict(dt);const lost=t-T.lastMeas;
   if(m&&S.realign){kf.x=m.v;S.realign=false;}
   if(m&&lost<.6&&Math.abs(m.v-kf.x)>4)m=null;
-  if(m){if(lost>.6){kf.x=m.v;kf.v=0;kf.P=[[.2,0],[0,2]];}else kUpdate(m.v);T.u=T.u*.8+m.u*.2;T.lastMeas=t;}
-  const ln=t-T.lastMeas;T.st=ln<.25?'ok':ln<4?'pred':'lost';T.spd=T.spd*.85+Math.abs(kf.v)*.15;
+  // re-acquiring after losing the cap (turn, splash): glare and wave glints flicker in place, a swimmer moves.
+  // Only accept a new lock once it has been seen 3+ times over >=0.25 s and has travelled along the lane.
+  if(m&&lost>=.6){const r=T.reacq;if(r&&t-r.t1<.4&&Math.abs(m.v-r.v1)<.8){r.v1=m.v;r.t1=t;r.n++;}else T.reacq={v0:m.v,t0:t,v1:m.v,t1:t,n:1};
+    const R=T.reacq,kx=Math.max(0,Math.min(S.L,kf.x)),atWall=Math.min(Math.abs(m.v),Math.abs(S.L-m.v))<1.5&&Math.abs(m.v-kx)<1.5;
+    // resting at the wall is still, but that's where we expect the swimmer
+    if(R.n>=3&&R.t1-R.t0>=.25&&(Math.abs(R.v1-R.v0)>=.15||atWall)){T.reacqV=(R.v1-R.v0)/(R.t1-R.t0);T.reacq=null;}else m=null;}
+  if(m){if(lost>.6){kf.x=m.v;kf.v=T.reacqV||0;T.reacqV=0;kf.P=[[.2,0],[0,2]];}else kUpdate(m.v);T.u=T.u*.8+m.u*.2;T.lastMeas=t;}
+  const ln=t-T.lastMeas;T.st=ln<.25?'ok':ln<4?'pred':'lost';if(Math.abs(kf.v)<.2){if(!T.stillSince)T.stillSince=t;}else T.stillSince=0;T.spd=T.spd*.85+Math.abs(kf.v)*.15;
   if(!T.started||T.stopped)return;
   if(!T.waitPush){T.tNow=t;const ls=T.samples[T.samples.length-1];
     if(!ls||t-T.t0-ls.t>=.25)T.samples.push({t:+(t-T.t0).toFixed(2),x:+kf.x.toFixed(2),v:+Math.abs(kf.v).toFixed(3),st:T.st,lap:T.lens.length+1});
@@ -437,9 +505,13 @@ function track(t,dt,m){
   if(T.waitPush){if(Math.abs(kf.v)<.25){T.still=t;T.startWall=x<L/2?0:L;}
     if(Math.abs(x-T.startWall)>1.5&&Math.abs(kf.v)>.3){T.waitPush=false;T.t0=T.still||t;T.lenStart=T.t0;T.heading=T.startWall?0:L;T.samples=[];T.date=new Date();T.id='s'+Date.now();}return;}
   const dW=Math.abs(x-T.heading);
-  if(!T.inZone){T.zoneCnt=dW<Z?T.zoneCnt+1:0;if(T.zoneCnt>=2&&t-T.lenStart>L/2.6){T.inZone=true;T.best=null;T.still=0;}return;}
+  if(!T.inZone){T.zoneCnt=dW<Z?T.zoneCnt+1:0;if(T.zoneCnt>=2&&t-T.lenStart>L/2.6){T.inZone=true;T.best=null;T.bestLock=false;T.still=0;}return;}
   const toward=Math.sign(T.heading-x)===Math.sign(kf.v)&&Math.abs(kf.v)>.3,est=dW<.3||!toward?t:t+dW/Math.max(Math.abs(kf.v),.4);
-  if(!T.best||dW<T.best.d)T.best={d:dW,tt:est};
+  const away=Math.sign(x-T.heading)===Math.sign(kf.v)&&Math.abs(kf.v)>.3;
+  // do not move the touch time once the swimmer is clearly leaving the wall again
+  // the estimated touch moment (made from close to the wall) has passed: later readings near the wall are after the touch
+  if(T.best&&T.best.d<1.5&&t>T.best.tt+.15)T.bestLock=true;
+  if(!T.bestLock&&(!T.best||(!away&&dW<T.best.d-(Math.abs(kf.v)<.25?.2:0))))T.best={d:dW,tt:est};
   if(Math.abs(kf.v)<.25)T.still=t;
   if(dW>Z+.5)finishLen();
 }
@@ -458,20 +530,20 @@ function sizeCanvas(){const r=cv.getBoundingClientRect(),dpr=Math.min(2,devicePi
 const roS=new ResizeObserver(sizeCanvas);roS.observe($('stage'));
 function render(){
   const W=cv.width,H=cv.height;ctx.clearRect(0,0,W,H);if(!S.src)return;
-  ctx.drawImage(frameEl(),0,0,W,H);const k=W/PW,f=W/600;
-  if(S.mask&&!S.frozen)ctx.drawImage(S.mask,0,0,W,H);
-  if(S.capMark&&performance.now()<S.capMark.until){ctx.fillStyle='rgba(255,212,0,.75)';for(const[x,y]of S.capMark.pts)ctx.fillRect(x*k,y*k,k,k);}
+  ctx.drawImage(frameEl(),0,0,W,H);const f=W/600,Q=S.Q||fullQ(),kx=W*Q.w/PW,ky=H*Q.h/PH,ox=Q.x*W,oy=Q.y*H;
+  if(S.mask&&!S.frozen)ctx.drawImage(S.mask,ox,oy,Q.w*W,Q.h*H);
+  if(S.capMark&&performance.now()<S.capMark.until){ctx.fillStyle='rgba(255,212,0,.75)';const cm=S.capMark;for(const[x,y]of cm.pts)ctx.fillRect(x*W,y*H,Math.max(1,cm.px*W),Math.max(1,cm.py*H));}
   ctx.lineWidth=2*f;
-  if(S.Hli){const L=S.L,Z=+$('tz').value,q=pts=>{ctx.beginPath();pts.forEach(([u,v],i)=>{const[x,y]=ap(S.Hli,u,v);i?ctx.lineTo(x*k,y*k):ctx.moveTo(x*k,y*k);});ctx.closePath();};
+  if(S.Hli){const L=S.L,Z=+$('tz').value,q=pts=>{ctx.beginPath();pts.forEach(([u,v],i)=>{const[x,y]=ap(S.Hli,u,v);i?ctx.lineTo(ox+x*kx,oy+y*ky):ctx.moveTo(ox+x*kx,oy+y*ky);});ctx.closePath();};
     ctx.fillStyle='rgba(224,50,43,.18)';q([[0,0],[1,0],[1,Z],[0,Z]]);ctx.fill();q([[0,L-Z],[1,L-Z],[1,L],[0,L]]);ctx.fill();
     ctx.strokeStyle=S.align.st==='lost'?'#e0322b':'#5eead4';q([[0,0],[1,0],[1,L],[0,L]]);ctx.stroke();
     ctx.font=`600 ${Math.round(13*f)}px "Barlow Condensed",sans-serif`;ctx.textAlign='center';
-    for(let v=5;v<L;v+=5){const a=ap(S.Hli,0,v),b=ap(S.Hli,1,v);ctx.strokeStyle='rgba(94,234,212,.7)';ctx.beginPath();ctx.moveTo(a[0]*k,a[1]*k);ctx.lineTo(b[0]*k,b[1]*k);ctx.stroke();
-      ctx.fillStyle='#fff';ctx.strokeStyle='rgba(0,0,0,.6)';ctx.lineWidth=3*f;ctx.strokeText(v+'m',a[0]*k,a[1]*k+14*f);ctx.fillText(v+'m',a[0]*k,a[1]*k+14*f);ctx.lineWidth=2*f;}}
+    for(let v=5;v<L;v+=5){const a=ap(S.Hli,0,v),b=ap(S.Hli,1,v);ctx.strokeStyle='rgba(94,234,212,.7)';ctx.beginPath();ctx.moveTo(ox+a[0]*kx,oy+a[1]*ky);ctx.lineTo(ox+b[0]*kx,oy+b[1]*ky);ctx.stroke();
+      ctx.fillStyle='#fff';ctx.strokeStyle='rgba(0,0,0,.6)';ctx.lineWidth=3*f;ctx.strokeText(v+'m',ox+a[0]*kx,oy+a[1]*ky+14*f);ctx.fillText(v+'m',ox+a[0]*kx,oy+a[1]*ky+14*f);ctx.lineWidth=2*f;}}
   S.corners.forEach(([x,y],i)=>{ctx.fillStyle='#ffd400';ctx.beginPath();ctx.arc(x*W,y*H,7*f,0,7);ctx.fill();ctx.fillStyle='#000';ctx.font=`700 ${Math.round(11*f)}px sans-serif`;ctx.textAlign='center';ctx.fillText(i+1,x*W,y*H+4*f);});
   if(S.target&&kf.init&&S.Hli&&!S.frozen){const[x,y]=ap(S.Hli,T.u,kf.x),c=T.st==='ok'?'#ffd400':T.st==='pred'?'#fde68a':'#e0322b';
-    ctx.strokeStyle=c;ctx.lineWidth=3*f;ctx.setLineDash(T.st==='ok'?[]:[5*f,4*f]);ctx.beginPath();ctx.arc(x*k,y*k,14*f,0,7);ctx.stroke();ctx.setLineDash([]);
-    const lab=kf.x.toFixed(1)+' m';ctx.font=`600 ${Math.round(16*f)}px "Barlow Condensed",sans-serif`;ctx.fillStyle='#fff';ctx.strokeStyle='rgba(0,0,0,.7)';ctx.lineWidth=4*f;ctx.strokeText(lab,x*k,y*k-20*f);ctx.fillText(lab,x*k,y*k-20*f);}
+    ctx.strokeStyle=c;ctx.lineWidth=3*f;ctx.setLineDash(T.st==='ok'?[]:[5*f,4*f]);ctx.beginPath();ctx.arc(ox+x*kx,oy+y*ky,14*f,0,7);ctx.stroke();ctx.setLineDash([]);
+    const lab=kf.x.toFixed(1)+' m';ctx.font=`600 ${Math.round(16*f)}px "Barlow Condensed",sans-serif`;ctx.fillStyle='#fff';ctx.strokeStyle='rgba(0,0,0,.7)';ctx.lineWidth=4*f;ctx.strokeText(lab,ox+x*kx,oy+y*ky-20*f);ctx.fillText(lab,ox+x*kx,oy+y*ky-20*f);}
   if(S.touch){const[tx,ty]=S.touch,R=Math.min(W,H)*.2,Z=4,cx=tx>.5?R+12*f:W-R-12*f,cy=R+12*f,el=frameEl(),sw=el.width||el.videoWidth||S.src.w,sh=el.height||el.videoHeight||S.src.h,s=sw/W;
     ctx.save();ctx.beginPath();ctx.arc(cx,cy,R,0,7);ctx.clip();ctx.fillStyle='#000';ctx.fillRect(cx-R,cy-R,2*R,2*R);
     ctx.drawImage(el,(tx*W-R/Z)*s,(ty*H-R/Z)*s,2*R/Z*s,2*R/Z*s,cx-R,cy-R,2*R,2*R);ctx.restore();
@@ -497,7 +569,7 @@ function board(){
   if(S.frozen)chip('tAlign','pred','校正中：在凍結畫面上點四個角');
   else if(!S.Hil)chip('tAlign','','尚未校正泳道');
   else if(!$('aa').checked||!S.ref)chip('tAlign','','已校正，自動對位關閉');
-  else chip('tAlign',a.st,a.st==='ok'?`畫面已對位（${a.n} 個特徵點吻合）`:a.st==='pred'?'對位中…':'找不到上次的畫面，請重新校正泳道');
+  else chip('tAlign',a.st,a.st==='ok'?`畫面已對位（${a.n} 個特徵點吻合）· 泳道以 ${PW}×${PH} 分析`:a.st==='pred'?'對位中…':'找不到上次的畫面，請重新校正泳道');
 }
 // ---------- session data ----------
 const HKEY='swimTracker.sessions';
@@ -612,10 +684,10 @@ function loop(){
   if(S.ref&&!S.frozen&&!S.occ&&$('aa').checked&&now-S.regAt>(S.align.st==='ok'?1500:600)){S.regAt=now;register();}
   const t=S.src.time();
   if(S.lastT===null||t!==S.lastT){const dt=S.lastT===null?0:Math.max(0,Math.min(.5,t-S.lastT));S.lastT=t;
-    if(S.Hil&&S.target&&!S.frozen){pctx.drawImage(S.src.el,0,0,PW,PH);track(t,dt,detect(pctx.getImageData(0,0,PW,PH).data));}}
+    if(S.Hil&&S.target&&!S.frozen){track(t,dt,detect(grab(S.src.el)));}}
   render();board();if(now-chartAt>500){chartAt=now;chart();if(!S.view)renderStats();}
 }
-window.__dbg={S,T,kf};renderHist();
+window.__dbg={S,T,kf};window.__calib=()=>calibrate();renderHist();
 setSource(demo(),'demo');
 requestAnimationFrame(loop);
 }
