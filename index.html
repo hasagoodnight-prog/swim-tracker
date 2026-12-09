@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>泳道追蹤器</title>
+<meta name="claude:search" content="手機架在泳池邊的游泳計時與追蹤工具。先點泳道四角做空間校正，再點泳帽鎖定顏色特徵，之後以輕量的顏色追蹤即時算出位置、速度、趟數與分段時間。外觀像泳池計時記分板，附速度曲線與分段表，可用影片或內建示範泳池測試。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday training tool, precise and calm
+   IDEA a pool-deck timing scoreboard bolted beside the camera view of the lane
+   PICTURE the live lane view with calibrated metre ticks, turn zones and the locked cap ring
+   COLOUR pool blue ground band, lane-rope red, cap yellow accent, navy scoreboard
+   TYPE Barlow Condensed for figures, Noto Sans TC for text
+   LAYOUT laptop: view 62% left, scoreboard right; phone: title, view, steps, scoreboard */
+:root{color-scheme:light dark;--bg:light-dark(#f4f8fb,#061624);--ink:light-dark(#0b1c2c,#e6f0f8);--mute:light-dark(#4a6074,#93aabd);--line:light-dark(#cfdbe5,#1b3348);--pool:#0a5fa8;--rope:#e0322b;--cap:#ffd400;--board:#0b1f33;--panel:light-dark(#fff,#0b2235)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans TC",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(16px,3vw,32px) max(4vw,16px)}
+.top{background:var(--pool);color:#fff;display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding-block:14px}
+h1{font:700 clamp(26px,4vw,34px)/1.05 "Noto Sans TC",sans-serif;margin:0;letter-spacing:-.02em}
+.src{display:flex;flex-wrap:wrap;gap:8px}
+button,.btn{font:500 15px "Noto Sans TC",sans-serif;min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.top button,.top .btn{background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.35);color:#fff}
+.top button.on{background:#fff;color:var(--pool)}
+button:focus-visible,.btn:focus-within,select:focus-visible,input:focus-visible{outline:3px solid var(--cap);outline-offset:2px}
+button:active{transform:translateY(1px)}
+.btn input{position:absolute;width:1px;height:1px;opacity:0}
+.first{display:grid;grid-template-columns:minmax(0,62fr) minmax(0,38fr);gap:20px;max-width:1280px;margin:auto}
+.stage{position:relative;background:#02121f;border-radius:14px;overflow:hidden;aspect-ratio:16/9;touch-action:manipulation}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair}
+.hint{position:absolute;left:10px;right:10px;top:10px;background:rgba(2,18,31,.78);color:#fff;border-radius:8px;padding:8px 12px;font-size:14px;pointer-events:none}
+.hint:empty{display:none}
+.steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) auto;gap:8px;margin-top:10px}
+.steps button{justify-content:center}
+.steps button.done{border-color:var(--pool);color:var(--pool);font-weight:700}
+.steps button.act{background:var(--cap);color:#000;border-color:var(--cap)}
+#bGo.run{background:var(--rope);color:#fff;border-color:var(--rope)}
+.board{background:var(--board);color:#fff;border-radius:14px;padding:18px 20px;display:grid;gap:14px;align-content:start}
+.board .lab{font-size:13px;color:#9fb6cb}
+.big{font:600 clamp(56px,8vw,88px)/.95 "Barlow Condensed",sans-serif;color:var(--cap);font-variant-numeric:tabular-nums}
+.row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px}
+.fig2{font:600 clamp(30px,4vw,40px)/1 "Barlow Condensed",sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+.fig2 small{font-size:16px;color:#9fb6cb;margin-left:3px}
+.chip{display:inline-flex;align-items:center;gap:8px;font-size:14px}
+.chip i{width:10px;height:10px;border-radius:50%;background:#64748b}
+.chip.ok i{background:#22c55e}.chip.pred i{background:var(--cap)}.chip.lost i{background:var(--rope)}
+.set{border-top:1px solid #1f3a55;padding-top:12px;display:grid;gap:10px;font-size:14px;color:#cfe0ee}
+.set label{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.set select,.set input[type=number]{font-size:16px;min-height:40px;border-radius:8px;border:1px solid #31506d;background:#0f2a43;color:#fff;padding:0 8px;width:7em}
+.set input[type=range]{width:9em;accent-color:var(--cap)}
+.lower{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;max-width:1280px;margin:auto}
+h2{font:700 20px/1.2 "Noto Sans TC",sans-serif;margin:0 0 10px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{font-weight:500;color:var(--mute);text-align:right;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+.empty{color:var(--mute);font-size:14px;padding:12px 0}
+.fig{position:relative;height:220px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.note{font-size:14px;color:var(--mute);margin:10px 0 0}
+.bar{display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between;align-items:center;margin-bottom:6px}
+.scroll{overflow-x:auto}
+@media(max-width:820px){.first,.lower{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.steps{grid-template-columns:repeat(2,minmax(0,1fr))}table{font-size:13px}th,td{padding:6px 4px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header class="band top">
+  <h1>泳道追蹤器</h1>
+  <div class="src">
+    <button id="sCam" type="button">開啟相機</button>
+    <label class="btn" id="sFileL">選擇影片<input id="sFile" type="file" accept="video/*"></label>
+    <button id="sDemo" type="button" class="on">示範泳池</button>
+  </div>
+</header>
+
+<main class="band">
+  <section class="first">
+    <div>
+      <div class="stage" id="stage"><canvas id="cv"></canvas><div class="hint" id="hint"></div></div>
+      <div class="steps">
+        <button id="bCal" type="button">① 校正泳道</button>
+        <button id="bLock" type="button">② 鎖定泳帽</button>
+        <button id="bGo" type="button">③ 開始計時</button>
+        <button id="bReset" type="button" aria-label="重設紀錄">重設</button>
+      </div>
+    </div>
+    <aside class="board" aria-live="polite">
+      <div><div class="lab">時間</div><div class="big" id="tTime">0:00.0</div></div>
+      <div class="row">
+        <div><div class="lab">距離</div><div class="fig2" id="tDist">0<small>m</small></div></div>
+        <div><div class="lab">趟數</div><div class="fig2" id="tLen">0</div></div>
+        <div><div class="lab">目前速度</div><div class="fig2" id="tSpd">–<small>m/s</small></div></div>
+        <div><div class="lab">配速</div><div class="fig2" id="tPace">–<small>/100m</small></div></div>
+      </div>
+      <div class="chip" id="tState"><i></i><span>尚未校正</span></div>
+      <div class="set">
+        <label>泳池長度 <select id="pl"><option value="25">25 m</option><option value="50">50 m</option><option value="33.33">33⅓ m</option></select></label>
+        <label>顏色容許度 <input id="tol" type="range" min="8" max="40" value="20"></label>
+        <label>轉身區（距牆） <input id="tz" type="range" min="1.5" max="6" step="0.5" value="3"></label>
+        <label>顯示偵測到的像素 <input id="mk" type="checkbox"></label>
+        <label id="dsL">示範播放速度 <select id="ds"><option value="1">1×</option><option value="4">4×</option></select></label>
+      </div>
+    </aside>
+  </section>
+</main>
+
+<section class="band" style="padding-top:0">
+  <div class="lower">
+    <div class="card">
+      <div class="bar"><h2>分段</h2><button id="bCopy" type="button">複製 CSV</button></div>
+      <div class="scroll"><table><thead><tr><th>趟</th><th>時間</th><th>速度</th><th>配速/100m</th><th>之後休息</th><th id="thErr">誤差</th></tr></thead><tbody id="tb"></tbody></table></div>
+      <div class="empty" id="tbEmpty">還沒有完成的趟數。</div>
+    </div>
+    <div class="card">
+      <h2>速度曲線</h2>
+      <div class="fig"><svg id="chart" aria-label="速度隨時間變化"></svg></div>
+      <p class="note">細直線是偵測到的觸牆時間。示範泳池是程式畫出的模擬畫面，誤差欄比對模擬的實際觸牆時間。</p>
+    </div>
+  </div>
+</section>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const cv=$('cv'),ctx=cv.getContext('2d');
+const pc=document.createElement('canvas'),pctx=pc.getContext('2d',{willReadFrequently:true});
+const mc=document.createElement('canvas'),mctx=mc.getContext('2d');
+const PW=640;let PH=360;
+const S={src:null,mode:'idle',corners:[],target:null,L:25,Hil:null,Hli:null,idx:null,iu:null,iv:null,lastT:null,mask:null};
+const T={started:false,stopped:false,t0:0,tNow:0,lens:[],samples:[],heading:25,inZone:false,zoneCnt:0,best:null,still:0,waitPush:true,lenStart:0,startWall:0,lastMeas:-99,u:.5,st:'none',spd:0};
+const kf={x:0,v:0,P:[[9,0],[0,4]],init:false};
+
+// ---------- geometry ----------
+function solve(A,b){const n=b.length;for(let i=0;i<n;i++){let m=i;for(let r=i+1;r<n;r++)if(Math.abs(A[r][i])>Math.abs(A[m][i]))m=r;[A[i],A[m]]=[A[m],A[i]];[b[i],b[m]]=[b[m],b[i]];for(let r=i+1;r<n;r++){const f=A[r][i]/A[i][i];for(let c=i;c<n;c++)A[r][c]-=f*A[i][c];b[r]-=f*b[i];}}const x=Array(n);for(let i=n-1;i>=0;i--){let s=b[i];for(let c=i+1;c<n;c++)s-=A[i][c]*x[c];x[i]=s/A[i][i];}return x;}
+function homog(s,d){const A=[],b=[];for(let i=0;i<4;i++){const[x,y]=s[i],[X,Y]=d[i];A.push([x,y,1,0,0,0,-x*X,-y*X]);b.push(X);A.push([0,0,0,x,y,1,-x*Y,-y*Y]);b.push(Y);}const h=solve(A,b);h.push(1);return h;}
+function ap(h,x,y){const w=h[6]*x+h[7]*y+h[8];return[(h[0]*x+h[1]*y+h[2])/w,(h[3]*x+h[4]*y+h[5])/w];}
+
+// ---------- sources ----------
+function hsv(r,g,b){const mx=Math.max(r,g,b),mn=Math.min(r,g,b),d=mx-mn;let h=0;if(d){if(mx===r)h=((g-b)/d+6)%6;else if(mx===g)h=(b-r)/d+2;else h=(r-g)/d+4;h*=60;}return[h,mx?d/mx:0,mx/255];}
+const demo=(()=>{
+  const W=960,H=540,c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d');
+  const L=25,Hp=homog([[0,0],[L,0],[L,4],[0,4]],[[30,480],[930,480],[790,200],[170,200]]);
+  let t=0,last=performance.now();const truth=[];
+  const me={x:0,y:1,dir:1,state:'rest',tt:3,vis:true,n:0,col:'#ffd21a'};
+  const others=[{x:5,y:0,dir:1,v:1.0,col:'#d8262b'},{x:18,y:3,dir:-1,v:1.4,col:'#ffd21a'}];
+  let seed=7;const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
+  const sp=Array.from({length:90},()=>[rnd()*L,rnd()*4,rnd()*6.28]);
+  function stepMe(dt){
+    if(me.state==='rest'){me.vis=true;me.tt-=dt;if(me.tt<=0)me.state='swim';return;}
+    if(me.state==='under'){me.vis=false;me.x+=me.dir*1.9*dt;me.tt-=dt;if(me.tt<=0)me.state='swim';return;}
+    const v=1.25*(1+.12*Math.sin(t*5));me.x+=me.dir*v*dt;
+    me.vis=(me.dir>0?L-me.x:me.x)>.7;
+    if((me.dir>0&&me.x>=L)||(me.dir<0&&me.x<=0)){me.x=me.dir>0?L:0;truth.push(t);me.n++;me.dir=-me.dir;
+      if(me.n%4===0){me.state='rest';me.tt=8;me.vis=true;}else{me.state='under';me.tt=2.2;}}
+  }
+  function poly(pts,fill){g.beginPath();pts.forEach(([x,y],i)=>{const p=ap(Hp,x,y);i?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1]);});g.closePath();g.fillStyle=fill;g.fill();}
+  function swimmer(s,vis){
+    const[cx,cy]=ap(Hp,s.x,s.y+.5),q=ap(Hp,s.x+.25,s.y+.5),r=Math.max(3,Math.hypot(q[0]-cx,q[1]-cy)*.75);
+    if(!vis){g.fillStyle='rgba(20,70,120,.35)';g.beginPath();g.ellipse(cx,cy+2,r*3,r*.9,0,0,7);g.fill();return;}
+    const[bx,by]=ap(Hp,s.x-s.dir*1.0,s.y+.5);
+    g.fillStyle='rgba(205,150,120,.55)';g.beginPath();g.ellipse((cx+bx)/2,(cy+by)/2+1,Math.abs(cx-bx)/2+r,r*.9,0,0,7);g.fill();
+    g.fillStyle='rgba(255,255,255,.75)';for(let k=0;k<4;k++){const a=t*7+k*1.6;g.beginPath();g.arc(cx-s.dir*r*(1.5+k)+Math.sin(a)*r,cy+Math.cos(a)*r*.6,r*.6,0,7);g.fill();}
+    g.fillStyle=s.col;g.beginPath();g.arc(cx,cy,r,0,7);g.fill();
+  }
+  function render(){
+    g.fillStyle='#c9d3da';g.fillRect(0,0,W,H);
+    const gr=g.createLinearGradient(0,200,0,480);gr.addColorStop(0,'#3d97c9');gr.addColorStop(1,'#1d6fae');
+    poly([[0,0],[L,0],[L,4],[0,4]],gr);
+    for(let y=0;y<4;y++){g.strokeStyle='#0d3f73';g.lineWidth=2;const a=ap(Hp,2,y+.5),b=ap(Hp,L-2,y+.5);g.beginPath();g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);g.stroke();}
+    for(const[x,y,p]of sp){const[px,py]=ap(Hp,x,y);g.fillStyle='rgba(235,248,255,.55)';g.beginPath();g.ellipse(px+Math.sin(t*1.3+p)*3,py,4+2*Math.sin(t+p),1.2,0,0,7);g.fill();}
+    for(let y=0;y<=4;y++)for(let x=0;x<L;x+=.5){const a=ap(Hp,x,y),b=ap(Hp,x+.5,y);g.strokeStyle=(x<5||x>=L-5)?(x*2%2?'#fff':'#d8262b'):(x*2%2?'#fff':'#1d4ed8');g.lineWidth=3;g.beginPath();g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);g.stroke();}
+    for(const s of others)swimmer(s,true);swimmer(me,me.vis);
+  }
+  return{w:W,h:H,el:c,truth,L,
+    corners:[ap(Hp,0,1),ap(Hp,0,2),ap(Hp,L,2),ap(Hp,L,1)].map(([x,y])=>[x/W,y/H]),
+    capAt:()=>{const p=ap(Hp,me.x,me.y+.5);return[p[0]/W,p[1]/H];},
+    time:()=>t,
+    tick(){const n=performance.now();let dt=Math.min(.1,(n-last)/1000)*(+$('ds').value);last=n;const k=Math.ceil(dt/.02);for(let i=0;i<k;i++){const d=dt/k;t+=d;stepMe(d);for(const o of others){o.x+=o.dir*o.v*d;if(o.x>L||o.x<0){o.x=Math.max(0,Math.min(L,o.x));o.dir=-o.dir;}}}render();}};
+});
+
+function setSource(src,kind){
+  if(S.src&&S.src.stop)S.src.stop();
+  S.src=src;S.kind=kind;PH=Math.round(PW*src.h/src.w);pc.width=mc.width=PW;pc.height=mc.height=PH;
+  $('stage').style.aspectRatio=src.w+'/'+src.h;
+  ['sCam','sDemo'].forEach(id=>$(id).classList.toggle('on',(id==='sCam'&&kind==='cam')||(id==='sDemo'&&kind==='demo')));
+  $('dsL').style.display=kind==='demo'?'':'none';$('thErr').style.display=kind==='demo'?'':'none';
+  S.corners=[];S.Hil=null;S.target=null;S.lastT=null;resetRun();sizeCanvas();
+  if(kind==='demo'){$('pl').value='25';S.L=25;S.corners=src.corners.slice();calibrate();
+    const[x,y]=src.capAt();src.tick();lockAt(x,y);startRun();}
+  else{S.mode='idle';hint('先點「① 校正泳道」：依序點泳道的四個角。');}
+  syncSteps();
+}
+function videoSource(video,kind,stop){return{el:video,w:video.videoWidth,h:video.videoHeight,stop,time:()=>kind==='cam'?performance.now()/1000:video.currentTime};}
+$('sDemo').onclick=()=>setSource(demo(),'demo');
+$('sCam').onclick=async()=>{
+  try{const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1280},height:{ideal:720}},audio:false});
+    const v=document.createElement('video');v.playsInline=true;v.muted=true;v.srcObject=s;await v.play();
+    let lock=null;try{lock=await navigator.wakeLock?.request('screen');}catch(e){}
+    setSource(videoSource(v,'cam',()=>{s.getTracks().forEach(t=>t.stop());lock?.release?.();}),'cam');
+  }catch(e){hint('這裡無法使用相機（在 Claude 內嵌視窗中會被擋）。請改用「選擇影片」，或在手機瀏覽器用獨立網址開啟這個頁面。');}
+};
+$('sFile').onchange=e=>{const f=e.target.files[0];if(!f)return;const v=document.createElement('video');v.playsInline=true;v.muted=true;v.src=URL.createObjectURL(f);
+  v.onloadedmetadata=()=>{setSource(videoSource(v,'file',()=>{v.pause();URL.revokeObjectURL(v.src);}),'file');v.play().catch(()=>{});};
+  e.target.value='';};
+
+// ---------- calibration & lock ----------
+function hint(s){$('hint').textContent=s;}
+function calibrate(){
+  const p=S.corners.map(([x,y])=>[x*PW,y*PH]),L=S.L,lane=[[0,0],[1,0],[1,L],[0,L]];
+  S.Hil=homog(p,lane);S.Hli=homog(lane,p);
+  const idx=[],iu=[],iv=[];
+  for(let y=0;y<PH;y++)for(let x=0;x<PW;x++){const[u,v]=ap(S.Hil,x+.5,y+.5);if(u>=0&&u<=1&&v>=-.5&&v<=L+.5){idx.push(y*PW+x);iu.push(u);iv.push(v);}}
+  S.idx=Int32Array.from(idx);S.iu=Float32Array.from(iu);S.iv=Float32Array.from(iv);
+}
+function lockAt(nx,ny){
+  pctx.drawImage(S.src.el,0,0,PW,PH);const px=Math.round(nx*PW),py=Math.round(ny*PH),d=pctx.getImageData(0,0,PW,PH).data;
+  // water hue = circular mean over the lane; the cap is the patch colour that differs most from it
+  let wx=0,wy=0;for(let k=0;k<S.idx.length;k+=7){const i=S.idx[k]*4,[h,s]=hsv(d[i],d[i+1],d[i+2]);wx+=Math.cos(h*Math.PI/180)*s;wy+=Math.sin(h*Math.PI/180)*s;}
+  const wh=(Math.atan2(wy,wx)*180/Math.PI+360)%360,hd=h=>{let a=Math.abs(h-wh);return a>180?360-a:a;};
+  const pts=[];for(let y=py-6;y<=py+6;y++)for(let x=px-6;x<=px+6;x++){if(x<0||y<0||x>=PW||y>=PH)continue;const i=(y*PW+x)*4,c=hsv(d[i],d[i+1],d[i+2]);if(c[1]>=.3&&c[2]>=.25)pts.push(c);}
+  const far=Math.max(0,...pts.map(c=>hd(c[0])));
+  let sh=0,ch=0,ss=0,sv=0,n=0,cs=0;
+  for(const[h,s,v]of pts){if(hd(h)<far*.85||far<40)continue;const w=s*v;sh+=Math.sin(h*Math.PI/180)*w;ch+=Math.cos(h*Math.PI/180)*w;ss+=s*w;sv+=v*w;cs+=w;n++;}
+  if(n<2){hint('這個位置顏色不夠鮮明，請點在泳帽正中央（螢光色泳帽最好）。');return false;}
+  S.target={h:(Math.atan2(sh,ch)*180/Math.PI+360)%360,s:ss/cs,v:sv/cs};
+  const[u,v]=ap(S.Hil,px,py);T.u=Math.min(1,Math.max(0,u));kf.x=Math.min(S.L,Math.max(0,v));kf.v=0;kf.P=[[1,0],[0,4]];kf.init=true;T.lastMeas=S.lastT??0;
+  S.mode='idle';hint('');syncSteps();return true;
+}
+$('cv').addEventListener('pointerdown',e=>{
+  if(!S.src)return;const r=cv.getBoundingClientRect(),nx=(e.clientX-r.left)/r.width,ny=(e.clientY-r.top)/r.height;
+  if(S.mode==='corners'){S.corners.push([nx,ny]);const left=['起點牆遠側','終點牆遠側','終點牆近側'];
+    if(S.corners.length<4)hint(`已點 ${S.corners.length}／4，下一個：${left[S.corners.length-1]}`);
+    else{calibrate();S.mode='idle';hint('校正完成。接著按「② 鎖定泳帽」，點一下畫面上你的泳帽。');syncSteps();}}
+  else if(S.mode==='lock'){if(!S.Hil)return;lockAt(nx,ny);}
+});
+$('bCal').onclick=()=>{if(!S.src)return;S.mode='corners';S.corners=[];S.Hil=null;S.target=null;resetRun();hint('依序點：起點牆近側 → 起點牆遠側 → 終點牆遠側 → 終點牆近側（你要游的那條水道）');syncSteps();};
+$('bLock').onclick=()=>{if(!S.Hil){hint('請先完成 ① 校正泳道。');return;}S.mode='lock';hint('點一下畫面上你的泳帽。');syncSteps();};
+$('bGo').onclick=()=>{if(!S.target){hint('請先完成 ① 校正 和 ② 鎖定泳帽。');return;}T.started&&!T.stopped?stopRun():(resetRun(),startRun());};
+$('bReset').onclick=()=>{resetRun();render();};
+$('pl').onchange=()=>{S.L=+$('pl').value;if(S.corners.length===4){calibrate();}resetRun();};
+function syncSteps(){
+  $('bCal').className=S.mode==='corners'?'act':(S.Hil?'done':'');
+  $('bLock').className=S.mode==='lock'?'act':(S.target?'done':'');
+  const run=T.started&&!T.stopped;$('bGo').className=run?'run':'';$('bGo').textContent=run?'■ 停止':'③ 開始計時';
+}
+
+// ---------- detection ----------
+function detect(d){
+  const tg=S.target,tol=+$('tol').value,smin=Math.max(.25,tg.s*.45),vmin=Math.max(.2,tg.v*.45);
+  const CS=6,CW=Math.ceil(PW/CS),cells=new Map(),show=$('mk').checked;
+  let md=null;if(show){md=mctx.createImageData(PW,PH);}
+  const pred=kf.init?ap(S.Hli,T.u,kf.x):null,lostFor=S.lastT-T.lastMeas,sig=40+80*Math.min(3,lostFor);
+  for(let k=0;k<S.idx.length;k++){const p=S.idx[k],i=p*4,r=d[i],g=d[i+1],b=d[i+2];
+    const mx=Math.max(r,g,b);if(mx<vmin*255)continue;const mn=Math.min(r,g,b),dd=mx-mn;if(dd<smin*mx)continue;
+    let h;if(mx===r)h=((g-b)/dd+6)%6;else if(mx===g)h=(b-r)/dd+2;else h=(r-g)/dd+4;h*=60;
+    let dh=Math.abs(h-tg.h);if(dh>180)dh=360-dh;if(dh>tol)continue;
+    const x=p%PW,y=(p-x)/PW,c=((y/CS)|0)*CW+((x/CS)|0);let e=cells.get(c);if(!e){e={n:0,sx:0,sy:0,su:0,sv:0,sh:0};cells.set(c,e);}
+    e.n++;e.sx+=x;e.sy+=y;e.su+=S.iu[k];e.sv+=S.iv[k];e.sh+=(h-tg.h+540)%360-180;
+    if(md){md.data[i]=255;md.data[i+1]=0;md.data[i+2]=200;md.data[i+3]=220;}
+  }
+  if(md)mctx.putImageData(md,0,0);S.mask=md?mc:null;
+  let best=null,bs=0;
+  for(const[c,e]of cells){let w=1;if(pred){const dx=e.sx/e.n-pred[0],dy=e.sy/e.n-pred[1];w=Math.max(.04,Math.exp(-(dx*dx+dy*dy)/(2*sig*sig)));}const s=e.n*w;if(s>bs){bs=s;best=c;}}
+  if(best===null)return null;
+  const bx=best%CW,by=(best-bx)/CW;let n=0,sx=0,sy=0,su=0,sv=0,sh=0;
+  for(let j=-1;j<=1;j++)for(let i=-1;i<=1;i++){const e=cells.get((by+j)*CW+bx+i);if(e&&bx+i>=0&&bx+i<CW){n+=e.n;sx+=e.sx;sy+=e.sy;su+=e.su;sv+=e.sv;sh+=e.sh;}}
+  if(n<3)return null;
+  if(n>=6)tg.h=(tg.h+.02*sh/n+360)%360;
+  return{x:sx/n,y:sy/n,u:su/n,v:Math.min(S.L,Math.max(0,sv/n)),n};
+}
+
+// ---------- tracking: 1-D Kalman along the lane ----------
+function kPredict(dt){const q=1.5,P=kf.P,a=P[0][0],b=P[0][1],c=P[1][0],d=P[1][1];kf.x+=kf.v*dt;
+  kf.P=[[a+dt*(b+c)+dt*dt*d+q*q*dt**4/4,b+dt*d+q*q*dt**3/2],[c+dt*d+q*q*dt**3/2,d+q*q*dt*dt]];
+  if(kf.x<0||kf.x>S.L){kf.x=Math.max(0,Math.min(S.L,kf.x));kf.v=0;}}
+function kUpdate(z){const r=.35,P=kf.P,s=P[0][0]+r*r,k0=P[0][0]/s,k1=P[1][0]/s,y=z-kf.x;kf.x+=k0*y;kf.v+=k1*y;
+  kf.P=[[(1-k0)*P[0][0],(1-k0)*P[0][1]],[P[1][0]-k1*P[0][0],P[1][1]-k1*P[0][1]]];}
+function track(t,dt,m){
+  kPredict(dt);const lost=t-T.lastMeas;
+  if(m&&kf.init&&lost<.6&&Math.abs(m.v-kf.x)>4)m=null;
+  if(m){if(lost>.6){kf.x=m.v;kf.v=0;kf.P=[[.2,0],[0,2]];}else kUpdate(m.v);T.u=T.u*.8+m.u*.2;T.lastMeas=t;}
+  const lostNow=t-T.lastMeas;T.st=lostNow<.25?'ok':lostNow<4?'pred':'lost';
+  T.spd=T.spd*.85+Math.abs(kf.v)*.15;
+  if(!T.started||T.stopped)return;T.tNow=t;
+  if(T.samples.length===0||t-T.samples[T.samples.length-1].t>=.5)T.samples.push({t:t-T.t0,v:T.st==='lost'?null:Math.abs(kf.v)});
+  if(!m)return;
+  const x=kf.x,L=S.L,Z=+$('tz').value;
+  if(T.waitPush){if(Math.abs(kf.v)<.25)T.still=t;if(Math.abs(x-T.startWall)>1.5){T.waitPush=false;T.lenStart=Math.max(T.t0,T.still);}return;}
+  const dW=Math.abs(x-T.heading);
+  if(!T.inZone){T.zoneCnt=dW<Z?T.zoneCnt+1:0;if(T.zoneCnt>=2&&t-T.lenStart>L/2.6){T.inZone=true;T.best=null;T.still=0;}return;}
+  const toward=Math.sign(T.heading-x)===Math.sign(kf.v)&&Math.abs(kf.v)>.3;
+  const est=dW<.3||!toward?t:t+dW/Math.max(Math.abs(kf.v),.4);
+  if(!T.best||dW<T.best.d)T.best={d:dW,tt:est};
+  if(Math.abs(kf.v)<.25)T.still=t;
+  if(dW>Z+.5)finishLen(true);
+}
+function finishLen(cont){
+  const touch=T.best.tt,rest=T.still>touch+3?T.still-touch:0,len=touch-T.lenStart;
+  T.lens.push({t:len,rest,touch:touch-T.t0,abs:touch});
+  T.lenStart=rest?T.still:touch;T.startWall=T.heading;T.heading=T.heading?0:S.L;T.inZone=false;T.zoneCnt=0;T.best=null;
+  renderTable();
+}
+function resetRun(){Object.assign(T,{started:false,stopped:false,lens:[],samples:[],inZone:false,zoneCnt:0,best:null,waitPush:true});renderTable();syncSteps();}
+function startRun(){const t=S.lastT??S.src.time();T.started=true;T.stopped=false;T.t0=t;T.tNow=t;T.still=t;T.lenStart=t;
+  T.startWall=kf.x<S.L/2?0:S.L;T.heading=T.startWall?0:S.L;T.waitPush=true;hint('');syncSteps();}
+function stopRun(){if(T.inZone&&T.best)finishLen(false);T.stopped=true;syncSteps();}
+
+// ---------- rendering ----------
+function fmt(s){if(!(s>=0))return'–';const m=Math.floor(s/60),r=s-m*60;return m+':'+(r<10?'0':'')+r.toFixed(1);}
+function sizeCanvas(){const r=cv.getBoundingClientRect(),dpr=Math.min(2,devicePixelRatio||1);cv.width=Math.round(r.width*dpr);cv.height=Math.round(r.height*dpr);}
+const roS=new ResizeObserver(sizeCanvas);roS.observe($('stage'));
+function render(){
+  const W=cv.width,H=cv.height;ctx.clearRect(0,0,W,H);if(!S.src)return;
+  ctx.drawImage(S.src.el,0,0,W,H);const k=W/PW,f=W/600;
+  if(S.mask)ctx.drawImage(S.mask,0,0,W,H);
+  ctx.lineWidth=2*f;
+  if(S.Hli){const L=S.L,Z=+$('tz').value,q=(a,b,c,d)=>{ctx.beginPath();[a,b,c,d].forEach(([u,v],i)=>{const[x,y]=ap(S.Hli,u,v);i?ctx.lineTo(x*k,y*k):ctx.moveTo(x*k,y*k);});ctx.closePath();};
+    ctx.fillStyle='rgba(224,50,43,.18)';q([0,0],[1,0],[1,Z],[0,Z]);ctx.fill();q([0,L-Z],[1,L-Z],[1,L],[0,L]);ctx.fill();
+    ctx.strokeStyle='#5eead4';q([0,0],[1,0],[1,L],[0,L]);ctx.stroke();
+    ctx.font=`600 ${Math.round(13*f)}px "Barlow Condensed",sans-serif`;ctx.textAlign='center';
+    for(let v=5;v<L;v+=5){const a=ap(S.Hli,0,v),b=ap(S.Hli,1,v);ctx.strokeStyle='rgba(94,234,212,.7)';ctx.beginPath();ctx.moveTo(a[0]*k,a[1]*k);ctx.lineTo(b[0]*k,b[1]*k);ctx.stroke();
+      ctx.fillStyle='#fff';ctx.strokeStyle='rgba(0,0,0,.6)';ctx.lineWidth=3*f;ctx.strokeText(v+'m',a[0]*k,a[1]*k+14*f);ctx.fillText(v+'m',a[0]*k,a[1]*k+14*f);ctx.lineWidth=2*f;}
+  }
+  S.corners.forEach(([x,y],i)=>{ctx.fillStyle='#ffd400';ctx.beginPath();ctx.arc(x*W,y*H,7*f,0,7);ctx.fill();ctx.fillStyle='#000';ctx.font=`700 ${Math.round(11*f)}px sans-serif`;ctx.textAlign='center';ctx.fillText(i+1,x*W,y*H+4*f);});
+  if(S.target&&kf.init&&S.Hli){const[x,y]=ap(S.Hli,T.u,kf.x),c=T.st==='ok'?'#ffd400':T.st==='pred'?'#fde68a':'#e0322b';
+    ctx.strokeStyle=c;ctx.lineWidth=3*f;ctx.setLineDash(T.st==='ok'?[]:[5*f,4*f]);ctx.beginPath();ctx.arc(x*k,y*k,14*f,0,7);ctx.stroke();ctx.setLineDash([]);
+    const lab=kf.x.toFixed(1)+' m';ctx.font=`600 ${Math.round(16*f)}px "Barlow Condensed",sans-serif`;ctx.fillStyle='#fff';ctx.strokeStyle='rgba(0,0,0,.7)';ctx.lineWidth=4*f;ctx.strokeText(lab,x*k,y*k-20*f);ctx.fillText(lab,x*k,y*k-20*f);}
+}
+function board(){
+  const run=T.started,el=run?(T.stopped?T.tNow:(S.lastT??0))-T.t0:0,L=S.L;
+  $('tTime').textContent=fmt(Math.max(0,el));
+  const part=run&&!T.stopped&&!T.waitPush?Math.abs(kf.x-T.startWall):0;
+  $('tDist').innerHTML=Math.round(T.lens.length*L+part)+'<small>m</small>';
+  $('tLen').textContent=T.lens.length;
+  const sp=T.st!=='lost'&&S.target?T.spd:0;
+  $('tSpd').innerHTML=(sp>.05?sp.toFixed(2):'–')+'<small>m/s</small>';
+  const ll=T.lens[T.lens.length-1],pace=ll?ll.t*100/L:(sp>.3?100/sp:NaN);
+  $('tPace').innerHTML=fmt(pace).replace(/\.\d$/,'')+'<small>/100m</small>';
+  const st=!S.Hil?['','尚未校正']:!S.target?['','尚未鎖定泳帽']:T.st==='ok'?['ok','追蹤中']:T.st==='pred'?['pred','水下／暫時看不到，預測位置中']:['lost','跟丟了，等你浮出水面'];
+  $('tState').className='chip '+st[0];$('tState').lastElementChild.textContent=st[1];
+}
+function renderTable(){
+  const L=S.L,tr=S.kind==='demo'&&S.src?S.src.truth:[];
+  $('tb').innerHTML=T.lens.map((l,i)=>{let err='';if(tr.length){const near=tr.reduce((a,b)=>Math.abs(b-l.abs)<Math.abs(a-l.abs)?b:a,tr[0]);err=(l.abs-near>=0?'+':'')+(l.abs-near).toFixed(2)+'s';}
+    return`<tr><td>${i+1}</td><td>${fmt(l.t)}</td><td>${(L/l.t).toFixed(2)} m/s</td><td>${fmt(l.t*100/L).replace(/\.\d$/,'')}</td><td>${l.rest?l.rest.toFixed(0)+' s':'–'}</td><td style="display:${S.kind==='demo'?'':'none'}">${err}</td></tr>`;}).join('');
+  $('tbEmpty').style.display=T.lens.length?'none':'';
+}
+let chartAt=0;
+function chart(){
+  const s=$('chart'),W=s.clientWidth,H=s.clientHeight,pl=34,pb=22,pt=8,pr=8,d=T.samples;
+  if(!W)return;const tmax=Math.max(30,d.length?d[d.length-1].t:0),vmax=Math.max(1.5,Math.ceil(Math.max(0,...d.map(e=>e.v||0))*2)/2);
+  const X=t=>pl+(W-pl-pr)*t/tmax,Y=v=>pt+(H-pt-pb)*(1-v/vmax);
+  let g='';for(let v=0;v<=vmax+1e-6;v+=.5)g+=`<line x1="${pl}" x2="${W-pr}" y1="${Y(v)}" y2="${Y(v)}" stroke="currentColor" opacity=".12"/><text x="${pl-6}" y="${Y(v)+4}" text-anchor="end" font-size="12" fill="currentColor" opacity=".7">${v.toFixed(1)}</text>`;
+  const step=tmax>240?60:tmax>90?30:10;for(let t=0;t<=tmax;t+=step)if(W>=520||t%(step*2)===0)g+=`<text x="${X(t)}" y="${H-5}" text-anchor="middle" font-size="12" fill="currentColor" opacity=".7">${fmt(t).replace(/\.\d$/,'')}</text>`;
+  for(const l of T.lens)g+=`<line x1="${X(l.touch)}" x2="${X(l.touch)}" y1="${pt}" y2="${H-pb}" stroke="#e0322b" opacity=".5"/>`;
+  let p='',on=false;for(const e of d){if(e.v==null){on=false;continue;}p+=(on?'L':'M')+X(e.t).toFixed(1)+' '+Y(e.v).toFixed(1);on=true;}
+  g+=`<path d="${p}" fill="none" stroke="#0a5fa8" stroke-width="2.5" stroke-linejoin="round"/>`;
+  s.innerHTML=g;
+}
+$('bCopy').onclick=()=>{const L=S.L,c='趟,時間(s),速度(m/s),配速/100m(s),之後休息(s)\n'+T.lens.map((l,i)=>[i+1,l.t.toFixed(2),(L/l.t).toFixed(3),(l.t*100/L).toFixed(1),l.rest.toFixed(1)].join(',')).join('\n');
+  navigator.clipboard.writeText(c).then(()=>{$('bCopy').textContent='已複製';setTimeout(()=>$('bCopy').textContent='複製 CSV',1500);}).catch(()=>{$('bCopy').textContent='無法複製';});};
+
+// ---------- main loop ----------
+function loop(){
+  requestAnimationFrame(loop);if(!S.src)return;
+  if(S.src.tick)S.src.tick();
+  const t=S.src.time();
+  if(S.lastT===null||t!==S.lastT){const dt=S.lastT===null?0:Math.max(0,Math.min(.5,t-S.lastT));S.lastT=t;
+    if(S.Hil&&S.target){pctx.drawImage(S.src.el,0,0,PW,PH);track(t,dt,detect(pctx.getImageData(0,0,PW,PH).data));}}
+  render();board();const n=performance.now();if(n-chartAt>500){chartAt=n;chart();}
+}
+window.__dbg={S,T,kf};
+setSource(demo(),'demo');
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
