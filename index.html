@@ -236,9 +236,11 @@ function ransac(m){
 }
 function setRef(el,corners){S.ref={f:features(el,RW,RH,1,400),corners:corners.map(c=>c.slice())};}
 function register(){
+  const r0=performance.now();try{register0();}finally{const ms=performance.now()-r0;S.regMs=S.regMs?S.regMs*.7+ms*.3:ms;}}
+function register0(){
   const el=S.src.el,cur=[];for(const s of(S.align.st==='ok'&&!S.occ&&!S.pend?[1,.8]:[1,.8,1.25]))cur.push(...features(el,Math.round(RW*s),Math.round(RH*s),s,350));
   const r=ransac(matchF(S.ref.f,cur));
-  if(!r||r.n<15||r.ratio<.2){S.align.fails++;S.align.st=S.align.fails>=3?'lost':'pred';S.align.n=r?r.n:0;if(S.align.st==='lost')S.pend=null;S.regAt=performance.now()-1000;return;}
+  if(!r||r.n<15||r.ratio<.2){S.align.fails++;S.align.st=S.align.fails>=3?'lost':'pred';S.align.n=r?r.n:0;if(S.align.st==='lost')S.pend=null;else S.regAt=performance.now()-300;return;}
   S.align={st:'ok',n:r.n,fails:0};
   const nc=S.ref.corners.map(([x,y])=>{const p=ap(r.H,x*RW,y*RH);return[p[0]/RW,p[1]/RH];});
   let mv=0;for(let i=0;i<4;i++)mv=Math.max(mv,Math.hypot((nc[i][0]-S.corners[i][0])*nW(),(nc[i][1]-S.corners[i][1])*nH()));
@@ -336,7 +338,7 @@ function setSource(src,kind){
 function videoSource(video,kind,stop){return{el:video,w:video.videoWidth,h:video.videoHeight,stop,time:()=>kind==='cam'?performance.now()/1000:video.currentTime};}
 $('sDemo').onclick=()=>setSource(demo(),'demo');
 $('sCam').onclick=async()=>{
-  try{const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1920},height:{ideal:1080}},audio:false});
+  try{const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:MOBILE?1280:1920},height:{ideal:MOBILE?720:1080}},audio:false});
     const v=document.createElement('video');v.playsInline=true;v.muted=true;v.srcObject=s;await v.play();
     let lock=null;try{lock=await navigator.wakeLock?.request('screen');}catch(e){}
     setSource(videoSource(v,'cam',()=>{s.getTracks().forEach(t=>t.stop());lock?.release?.();}),'cam');
@@ -483,7 +485,7 @@ function detect(d){
   // Either way measured positions can't be trusted: predict only, and check the alignment right away.
   const fr=fgN/Math.max(fgT,S.idx.length*.3),wasOcc=S.occ;S.occ=fr>Math.max(.1,4*(S.fgBase||.02));
   // mildly unusual: just check the alignment sooner, keep measuring
-  if(fr>Math.max(.04,2.5*(S.fgBase||.02))&&performance.now()-S.regAt>400)S.regAt=0;
+  if(fr>Math.max(.04,2.5*(S.fgBase||.02))&&S.align.st!=='lost'&&performance.now()-S.regAt>Math.max(400,5*(S.regMs||0)))S.regAt=0;
   if(!S.occ)S.fgBase=(S.fgBase||fr)+(fr-(S.fgBase||fr))*.02;
   if(S.occ&&!wasOcc){S.occSince=performance.now();S.regAt=0;}
   // blocked for a long time without the camera having moved: the scene itself changed (light, objects). Relearn the background.
@@ -734,7 +736,8 @@ function loop(){
   if(S.src.tick)S.src.tick();
   const now=performance.now();
   // keep checking the alignment even while the view is changing: that is exactly when the camera may have moved
-  if(S.ref&&!S.frozen&&$('aa').checked&&now-S.regAt>(S.align.st==='ok'?1500:600)){S.regAt=now;register();}
+  // lost: retry only every 2 s (it is the heaviest step); never spend more than ~10% of the time on it
+  if(S.ref&&!S.frozen&&$('aa').checked&&now-S.regAt>Math.max(S.align.st==='ok'?1500:S.align.st==='lost'?2000:600,10*(S.regMs||0))){S.regAt=now;register();}
   const t=S.src.time();
   if(S.lastT===null||t!==S.lastT){const dt=S.lastT===null?0:Math.max(0,Math.min(.5,t-S.lastT));S.lastT=t;
     // at most ~20 analysed frames per second on a phone (plenty for swimming)
